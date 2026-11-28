@@ -1,0 +1,37 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128" fill="none">
+  <defs>
+    <linearGradient id="agb-shell" x1="18" y1="14" x2="110" y2="114" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#192033"/>
+      <stop offset="55%" stop-color="#0D1018"/>
+      <stop offset="100%" stop-color="#080A10"/>
+    </linearGradient>
+    <linearGradient id="agb-rim" x1="16" y1="14" x2="112" y2="114" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#5CC6FC" stop-opacity="0.72"/>
+      <stop offset="45%" stop-color="#9B72CB" stop-opacity="0.45"/>
+      <stop offset="100%" stop-color="#2A3650" stop-opacity="0.9"/>
+    </linearGradient>
+    <linearGradient id="agb-beam-l" x1="28" y1="36" x2="64" y2="92" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#DCEBFF"/>
+      <stop offset="100%" stop-color="#5CC6FC"/>
+    </linearGradient>
+    <linearGradient id="agb-beam-r" x1="64" y1="30" x2="98" y2="92" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#4285F4"/>
+      <stop offset="55%" stop-color="#9B72CB"/>
+      <stop offset="100%" stop-color="#EA4335"/>
+    </linearGradient>
+    <linearGradient id="agb-base" x1="34" y1="76" x2="94" y2="94" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#5CC6FC"/>
+      <stop offset="55%" stop-color="#9B72CB"/>
+      <stop offset="100%" stop-color="#FBBC04"/>
+    </linearGradient>
+  </defs>
+  <rect x="13" y="13" width="102" height="102" rx="26" fill="url(#agb-shell)" stroke="url(#agb-rim)" stroke-width="2.5"/>
+  <path d="M26 23H102" stroke="rgba(255,255,255,0.22)" stroke-width="1.5" stroke-linecap="round"/>
+  <polygon points="64,28 31,88 64,74" fill="url(#agb-beam-l)" opacity="0.92"/>
+  <polygon points="64,28 97,88 64,74" fill="url(#agb-beam-r)" opacity="0.92"/>
+  <polygon points="31,88 64,74 97,88 64,97" fill="url(#agb-base)" opacity="0.88"/>
+  <circle cx="44" cy="70" r="5.5" fill="#0B0F1A" stroke="#DCEBFF" stroke-width="2"/>
+  <circle cx="84" cy="70" r="5.5" fill="#0B0F1A" stroke="#FBBC04" stroke-width="2"/>
+  <path d="M49.5 70H78.5" stroke="#F8FAFC" stroke-width="2.6" stroke-linecap="round"/>
+  <path d="M64 46L66.8 52.2L73 55L66.8 57.8L64 64L61.2 57.8L55 55L61.2 52.2Z" fill="#FFFFFF"/>
+</svg>

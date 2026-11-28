@@ -1,0 +1,34 @@
+{
+  "buddy-session-banner": {
+    "SessionStart": [
+      {
+        "type": "command",
+        "command": "node dist/hook-guard.mjs",
+        "timeout": 10
+      }
+    ]
+  },
+  "buddy-write-guard": {
+    "PreToolUse": [
+      {
+        "matcher": "call_mcp_tool|.*buddy_start_task.*",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node dist/hook-guard.mjs",
+            "timeout": 10
+          }
+        ]
+      }
+    ]
+  },
+  "buddy-running-guard": {
+    "Stop": [
+      {
+        "type": "command",
+        "command": "node dist/hook-guard.mjs",
+        "timeout": 10
+      }
+    ]
+  }
+}
