@@ -2,8 +2,8 @@ import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { buildSafeChildEnv } from './env-filter.js';
 import { readDynamicModelCatalog } from './local-catalog.js';
-import { loadPrefs, resolvePluginDataDir } from './shared-store.js';
 import { CodebuddyStreamParser } from './stream-parser.js';
 
 export interface ResolvedExecutable {
@@ -31,7 +31,7 @@ export interface HealthCheckResult {
   availableModels: string[];
   catalogSyncedAt?: string | null;
   defaultModel?: string;
-  dashboardUri: string;
+  dashboardUri?: string;
   modelsWithMultipliers?: ModelMultiplierSummary[];
   authProbe?: {
     ok: boolean;
@@ -42,12 +42,14 @@ export interface HealthCheckResult {
 }
 
 const SETUP_GUIDE = [
-  '本机尚未就绪 CodeBuddy CLI（与 WorkBuddy 共享账号和积分）。请按以下步骤完成配置：',
-  '1. 安装 CLI（需要 Node.js >= 18.20）：npm install -g @tencent-ai/codebuddy-code',
-  '2. 验证安装：codebuddy --version',
-  '3. 登录账号：在终端运行 codebuddy，按提示扫码登录你的 WorkBuddy / 腾讯云账号',
-  '4. 完成后回到 Antigravity 重新调用 buddy_health_check 即可。',
+  'Local CodeBuddy CLI is not ready (shares account and credits with WorkBuddy). Complete setup:',
+  '1. Install CLI (Node.js >= 18.0.0): npm install -g @tencent-ai/codebuddy-code',
+  '2. Verify installation: codebuddy --version',
+  '3. Sign in: run `codebuddy` in your terminal and complete account authentication',
+  '4. Re-run the environment check once signed in.',
 ].join('\n');
+
+const CMD_UNSAFE_META_RE = /[&|<>^%!"\r\n]/;
 
 function isFile(filePath: string): boolean {
   try {
@@ -69,14 +71,22 @@ function isExecutablePosix(filePath: string): boolean {
 
 function unwrapWindowsCmd(cmdPath: string): ResolvedExecutable {
   const dir = path.dirname(cmdPath);
-  const standardJs = path.join(dir, 'node_modules', '@tencent-ai', 'codebuddy-code', 'bin', 'codebuddy');
-  if (isFile(standardJs)) {
-    return {
-      command: process.execPath,
-      prefixArgs: [standardJs],
-      displayPath: cmdPath,
-      kind: 'npm-js',
-    };
+  const pkgBase = path.join(dir, 'node_modules', '@tencent-ai', 'codebuddy-code');
+  const candidates = [
+    path.join(pkgBase, 'bin', 'codebuddy'),
+    path.join(pkgBase, 'bin', 'codebuddy.js'),
+    path.join(pkgBase, 'dist', 'cli.js'),
+    path.join(pkgBase, 'cli.js'),
+  ];
+  for (const jsPath of candidates) {
+    if (isFile(jsPath)) {
+      return {
+        command: process.execPath,
+        prefixArgs: [jsPath],
+        displayPath: cmdPath,
+        kind: 'npm-js',
+      };
+    }
   }
 
   try {
@@ -103,6 +113,20 @@ function unwrapWindowsCmd(cmdPath: string): ResolvedExecutable {
     displayPath: cmdPath,
     kind: 'cmd-fallback',
   };
+}
+
+/**
+ * Ensures dynamic arguments cannot inject cmd.exe shell metacharacters when falling back to a `.cmd` shim.
+ */
+export function assertArgsSafeForExecutable(resolved: ResolvedExecutable, args: string[]): void {
+  if (resolved.kind !== 'cmd-fallback') return;
+  for (const arg of args) {
+    if (CMD_UNSAFE_META_RE.test(arg)) {
+      throw new Error(
+        'Refusing to execute codebuddy via cmd.exe fallback with shell metacharacters in arguments. Install native codebuddy or standard npm JS entrypoint.',
+      );
+    }
+  }
 }
 
 function getSearchDirs(): string[] {
@@ -197,7 +221,7 @@ export function parseModelsFromHelp(helpText: string): string[] {
   return [...new Set(models)];
 }
 
-interface ExecResult {
+export interface ExecResult {
   code: number | null;
   stdout: string;
   stderr: string;
@@ -205,11 +229,12 @@ interface ExecResult {
   error?: string;
 }
 
-function runExecCapture(
+export function runExecCapture(
   resolved: ResolvedExecutable,
   args: string[],
-  options?: { stdinText?: string; timeoutMs?: number },
+  options?: { stdinText?: string; timeoutMs?: number; cwd?: string },
 ): Promise<ExecResult> {
+  assertArgsSafeForExecutable(resolved, args);
   const timeoutMs = options?.timeoutMs ?? 10_000;
   return new Promise((resolve) => {
     let stdout = '';
@@ -218,10 +243,11 @@ function runExecCapture(
     let timedOut = false;
 
     const child = spawn(resolved.command, [...resolved.prefixArgs, ...args], {
+      ...(options?.cwd ? { cwd: options.cwd } : {}),
       shell: false,
       windowsHide: true,
       stdio: ['pipe', 'pipe', 'pipe'],
-      env: process.env,
+      env: buildSafeChildEnv(),
     });
 
     const timer = setTimeout(() => {
@@ -265,7 +291,7 @@ function runExecCapture(
   });
 }
 
-function detectLocalLoginFiles(): boolean {
+export function detectLocalLoginFiles(): boolean {
   const codebuddyDir = path.join(os.homedir(), '.codebuddy');
   return (
     isFile(path.join(codebuddyDir, 'user-state.json')) ||
@@ -274,40 +300,16 @@ function detectLocalLoginFiles(): boolean {
 }
 
 /**
- * Fetches latest published version of `@tencent-ai/codebuddy-code` from npm registry.
- */
-export async function checkCliLatestVersion(
-  timeoutMs = 6000,
-): Promise<{ latestVersion?: string; error?: string }> {
-  try {
-    const res = await fetch('https://registry.npmjs.org/@tencent-ai/codebuddy-code/latest', {
-      headers: { Accept: 'application/json' },
-      signal: AbortSignal.timeout(timeoutMs),
-    });
-    if (!res.ok) {
-      return { error: `npm registry returned HTTP ${res.status}` };
-    }
-    const json = (await res.json()) as { version?: unknown };
-    if (typeof json?.version === 'string' && json.version.trim()) {
-      return { latestVersion: json.version.trim() };
-    }
-    return { error: 'npm registry response missing version field' };
-  } catch (err) {
-    return { error: err instanceof Error ? err.message : String(err) };
-  }
-}
-
-/**
  * Checks local `codebuddy` CLI availability, available models, login state,
  * and optionally runs a 0-credit live auth probe with `hy4flash-free`.
+ * Performs zero autonomous outbound update/telemetry requests.
  */
 export async function checkCodebuddyHealth(options?: {
   probeAuth?: boolean;
   timeoutMs?: number;
-  dataDir?: string;
+  defaultModel?: string;
+  dashboardUri?: string;
 }): Promise<HealthCheckResult> {
-  const dashboardUri = 'sidecar://agy-buddy/dashboard/';
-  const prefs = loadPrefs(options?.dataDir ?? resolvePluginDataDir());
   const executable = resolveCodebuddyExecutable();
   if (!executable) {
     const catalog = readDynamicModelCatalog([]);
@@ -317,8 +319,8 @@ export async function checkCodebuddyHealth(options?: {
       loginDetected: false,
       availableModels: [],
       catalogSyncedAt: catalog.syncedAt,
-      ...(prefs.defaultModel ? { defaultModel: prefs.defaultModel } : {}),
-      dashboardUri,
+      ...(options?.defaultModel ? { defaultModel: options.defaultModel } : {}),
+      ...(options?.dashboardUri ? { dashboardUri: options.dashboardUri } : {}),
       setupGuide: SETUP_GUIDE,
     };
   }
@@ -398,15 +400,15 @@ export async function checkCodebuddyHealth(options?: {
     version,
     availableModels,
     catalogSyncedAt: catalog.syncedAt,
-    ...(prefs.defaultModel ? { defaultModel: prefs.defaultModel } : {}),
-    dashboardUri,
+    ...(options?.defaultModel ? { defaultModel: options.defaultModel } : {}),
+    ...(options?.dashboardUri ? { dashboardUri: options.dashboardUri } : {}),
     modelsWithMultipliers,
     ...(authProbe ? { authProbe } : {}),
     ...(ready
       ? {}
       : {
           setupGuide:
-            '已检测到 codebuddy CLI，但尚未检测到登录态或探测失败。请在终端运行 codebuddy 完成账号登录后重试。',
+            'codebuddy CLI detected, but login state was not found or probe failed. Run `codebuddy` in your terminal to sign in and retry.',
         }),
   };
 }

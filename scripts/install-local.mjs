@@ -139,8 +139,8 @@ for (const relPath of BUNDLE_FILES) {
   copyLockSafe(srcPath, destPath);
 }
 
-// On Windows, Antigravity's sidecar runner fails on bare `"command": "node"`.
-// Bind the installed sidecar.json (never the git source file) to the local node.exe.
+// On Windows, Antigravity's sidecar & hook runners may fail on bare `"command": "node"`
+// or unexpanded `${PLUGIN_ROOT}` inside hooks.json. Bind only the installed copy.
 if (
   process.platform === 'win32' &&
   path.basename(process.execPath).toLowerCase() === 'node.exe' &&
@@ -151,6 +151,29 @@ if (
   sidecarCfg.command = process.execPath;
   fs.writeFileSync(installedSidecarJson, `${JSON.stringify(sidecarCfg, null, 2)}\n`, 'utf8');
   console.log(`[install-local] Bound installed Windows sidecar command -> ${process.execPath}`);
+
+  const installedHooksJson = path.join(targetDir, 'hooks.json');
+  const installedHookScript = path.join(targetDir, 'dist', 'hook-guard.mjs');
+  if (fs.existsSync(installedHooksJson) && fs.existsSync(installedHookScript)) {
+    const hooksCfg = JSON.parse(fs.readFileSync(installedHooksJson, 'utf8'));
+    const patchEntry = (entry) => {
+      if (!entry || typeof entry !== 'object') return;
+      if (typeof entry.command === 'string' && entry.command.includes('hook-guard.mjs')) {
+        entry.command = `"${process.execPath}" "${installedHookScript}"`;
+      }
+      if (Array.isArray(entry.hooks)) {
+        entry.hooks.forEach(patchEntry);
+      }
+    };
+    for (const group of Object.values(hooksCfg)) {
+      if (!group || typeof group !== 'object') continue;
+      for (const list of Object.values(group)) {
+        if (Array.isArray(list)) list.forEach(patchEntry);
+      }
+    }
+    fs.writeFileSync(installedHooksJson, `${JSON.stringify(hooksCfg, null, 2)}\n`, 'utf8');
+    console.log(`[install-local] Bound installed Windows hooks command -> ${installedHookScript}`);
+  }
 }
 
 migrateLegacyData();

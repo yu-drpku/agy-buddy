@@ -3,8 +3,8 @@ import { fileURLToPath } from 'node:url';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import { z } from 'zod';
-import { checkCodebuddyHealth } from './codebuddy-cli.js';
-import { readDynamicModelCatalog } from './local-catalog.js';
+import { checkCodebuddyHealth } from '../core/codebuddy-cli.js';
+import { readDynamicModelCatalog } from '../core/local-catalog.js';
 import {
   computeModelUsageStats,
   loadPrefs,
@@ -65,7 +65,12 @@ server.registerTool(
   },
   async ({ probe_auth }) => {
     try {
-      const health = await checkCodebuddyHealth({ probeAuth: Boolean(probe_auth), dataDir });
+      const prefs = loadPrefs(dataDir);
+      const health = await checkCodebuddyHealth({
+        probeAuth: Boolean(probe_auth),
+        defaultModel: prefs.defaultModel,
+        dashboardUri: 'sidecar://agy-buddy/dashboard/',
+      });
       return jsonResult(health, !health.ready);
     } catch (err) {
       return errorResult(err);
@@ -93,9 +98,13 @@ server.registerTool(
   },
   async ({ include_usage_stats }) => {
     try {
-      const health = await checkCodebuddyHealth({ probeAuth: false, dataDir });
-      const catalog = readDynamicModelCatalog(health.availableModels);
       const prefs = loadPrefs(dataDir);
+      const health = await checkCodebuddyHealth({
+        probeAuth: false,
+        defaultModel: prefs.defaultModel,
+        dashboardUri: 'sidecar://agy-buddy/dashboard/',
+      });
+      const catalog = readDynamicModelCatalog(health.availableModels);
       const includeStats = include_usage_stats ?? true;
       const usageStats = includeStats
         ? computeModelUsageStats(reconcileStaleRunningTasks(dataDir))

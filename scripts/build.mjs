@@ -10,16 +10,27 @@ const ESM_REQUIRE_BANNER =
   "import { createRequire as __createRequire } from 'node:module'; const require = __createRequire(import.meta.url);";
 
 const TARGETS = [
-  { entry: 'src/server.ts', outfile: 'dist/server.mjs' },
-  { entry: 'src/sidecar-server.ts', outfile: 'dist/sidecar.mjs' },
-  { entry: 'src/hook-guard.ts', outfile: 'dist/hook-guard.mjs' },
+  // Antigravity plugin runtime bundles
+  { entry: 'src/antigravity/server.ts', outfile: 'dist/server.mjs', banner: true },
+  { entry: 'src/antigravity/sidecar-server.ts', outfile: 'dist/sidecar.mjs', banner: true },
+  { entry: 'src/antigravity/hook-guard.ts', outfile: 'dist/hook-guard.mjs', banner: true },
+  // Cross-platform Agensi.io Skill standalone zero-dependency scripts
+  {
+    entry: 'src/core/cli-entrypoints/inspect-buddy.ts',
+    outfile: 'packages/codebuddy-cli-delegate/scripts/inspect-buddy.mjs',
+    banner: false,
+  },
+  {
+    entry: 'src/core/cli-entrypoints/run-buddy.ts',
+    outfile: 'packages/codebuddy-cli-delegate/scripts/run-buddy.mjs',
+    banner: false,
+  },
 ];
-
-fs.mkdirSync(path.join(repoRoot, 'dist'), { recursive: true });
 
 for (const target of TARGETS) {
   const entryPoint = path.join(repoRoot, target.entry);
   const outfile = path.join(repoRoot, target.outfile);
+  fs.mkdirSync(path.dirname(outfile), { recursive: true });
   await esbuild.build({
     entryPoints: [entryPoint],
     bundle: true,
@@ -27,7 +38,7 @@ for (const target of TARGETS) {
     format: 'esm',
     target: 'node18',
     outfile,
-    banner: { js: ESM_REQUIRE_BANNER },
+    ...(target.banner ? { banner: { js: ESM_REQUIRE_BANNER } } : {}),
     logLevel: 'info',
   });
 }

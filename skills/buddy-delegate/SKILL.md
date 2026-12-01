@@ -61,7 +61,7 @@ description: 当需要将编码、重构、长代码库只读分析、交叉 Cod
 
 1. 启动任务：`buddy_start_task({ prompt, cwd, mode, wait_seconds: 10 })`。
 2. 若返回 `status: "running"`，记录 `task_id` 与 `session_id`，循环调用 `buddy_task_status({ task_id, wait_seconds: 15 })` 直到终态；异常时调 `buddy_cancel_task`。
-3. 插件内置 `Stop` 钩子会在仍有 `running` 任务时自动阻止主 Agent 提前结束回合。
+3. 插件内置 `Stop` 钩子会在仍有 `running` 任务时自动阻止主 Agent 提前结束回合；若任务返回 `spill_path`（超长输出自动落盘于系统临时目录 `os.tmpdir()`），请按需分段读取 `spill_path`，勿把整份长日志拉入主对话上下文。
 4. 用户如需实时盯进度、查看各模型消耗统计或管理收藏项目，可顺便给出侧边栏入口 `[打开 AGY Buddy 光学看板](sidecar://agy-buddy/dashboard/)`。
 
 ---

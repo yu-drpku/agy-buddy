@@ -4,8 +4,8 @@ import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { loadTasks, upsertTaskRecord } from '../src/shared-store.js';
-import { createBuddySidecarServer } from '../src/sidecar-server.js';
+import { loadTasks, upsertTaskRecord } from '../src/antigravity/shared-store.js';
+import { createBuddySidecarServer } from '../src/antigravity/sidecar-server.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.resolve(__dirname, '..');
@@ -56,23 +56,32 @@ test('Sidecar dashboard HTTP server serves optical HTML, enforces token CSRF aut
   });
 
   try {
-    // 1. Optical HTML + injected boot payload + preload script
+    // 1. Optical HTML + injected boot payload + preload script + nonce CSP
     const htmlRes = await fetch(`${instance.origin}/?conversationId=conv-1`);
     assert.equal(htmlRes.status, 200);
+    assert.equal(htmlRes.headers.get('x-content-type-options'), 'nosniff');
+    assert.ok(htmlRes.headers.get('content-security-policy')?.includes("'nonce-"));
     const htmlText = await htmlRes.text();
     assert.ok(htmlText.includes('window.__SIDECAR_BOOT__='));
-    assert.ok(htmlText.includes('/preload.js?token='));
+    assert.ok(!htmlText.includes('/preload.js?token='));
+    assert.ok(htmlText.includes('src="/preload.js"'));
     assert.ok(htmlText.includes('prism-orb'));
     assert.ok(htmlText.includes('vial-liquid'));
 
     const preloadRes = await fetch(`${instance.origin}/preload.js`);
     assert.equal(preloadRes.status, 200);
+    assert.equal(preloadRes.headers.get('x-content-type-options'), 'nosniff');
     const preloadText = await preloadRes.text();
     assert.ok(preloadText.includes('window.sidecar'));
     assert.ok(preloadText.includes('agy-buddy-theme'));
 
-    // 2. Overview endpoint
-    const ovRes = await fetch(`${instance.origin}/api/overview`);
+    // 2. Overview endpoint enforces X-Sidecar-Token & returns data when authenticated
+    const unauthOverview = await fetch(`${instance.origin}/api/overview`);
+    assert.equal(unauthOverview.status, 403);
+
+    const ovRes = await fetch(`${instance.origin}/api/overview`, {
+      headers: { 'X-Sidecar-Token': instance.token },
+    });
     assert.equal(ovRes.status, 200);
     const ov = (await ovRes.json()) as {
       pluginVersion: string;

@@ -62,6 +62,7 @@ export interface LocalProjectsSnapshot {
 }
 
 const MAX_INFO_FILE_BYTES = 2 * 1024 * 1024;
+const MAX_HISTORY_READ_BYTES = 2 * 1024 * 1024;
 const MEDIA_ONLY_TAGS = new Set([
   'text-to-image',
   'image-to-image',
@@ -198,6 +199,7 @@ export function readDynamicModelCatalog(
 
   const promoByModel = new Map<string, ModelPromotionInfo>();
   const activePromotions: ModelPromotionInfo[] = [];
+
   if (Array.isArray(best.data.modelPromotions)) {
     for (const promoRaw of best.data.modelPromotions) {
       const promo = asRecord(promoRaw);
@@ -329,6 +331,26 @@ function truncatePreview(text: string, maxLen = 80): string {
   return `${compact.slice(0, maxLen - 3)}...`;
 }
 
+function readBoundedTailLines(filePath: string, maxBytes: number): string[] {
+  const st = fs.statSync(filePath);
+  if (!st.isFile() || st.size === 0) return [];
+  if (st.size <= maxBytes) {
+    return fs.readFileSync(filePath, 'utf8').split(/\r?\n/);
+  }
+  const fd = fs.openSync(filePath, 'r');
+  try {
+    const startOffset = st.size - maxBytes;
+    const buf = Buffer.allocUnsafe(maxBytes);
+    const bytesRead = fs.readSync(fd, buf, 0, maxBytes, startOffset);
+    const text = buf.subarray(0, bytesRead).toString('utf8');
+    const firstNewline = text.indexOf('\n');
+    const trimmedText = firstNewline >= 0 ? text.slice(firstNewline + 1) : text;
+    return trimmedText.split(/\r?\n/);
+  } finally {
+    fs.closeSync(fd);
+  }
+}
+
 /**
  * Strictly read-only discovery of local CodeBuddy projects & recent session transcripts.
  */
@@ -346,7 +368,7 @@ export function readLocalCodebuddyProjects(options?: {
 
   if (fs.existsSync(historyPath)) {
     try {
-      const lines = fs.readFileSync(historyPath, 'utf8').split(/\r?\n/);
+      const lines = readBoundedTailLines(historyPath, MAX_HISTORY_READ_BYTES);
       for (const line of lines) {
         const trimmed = line.trim();
         if (!trimmed) continue;

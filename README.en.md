@@ -67,14 +67,34 @@ npm run install:local
 
 ---
 
-## Testing & Release Packaging
+## Standalone Cross-Platform Skill (Agensi.io / Claude Code / Cursor / Copilot)
+
+Beyond the full Antigravity plugin, [packages/codebuddy-cli-delegate/](./packages/codebuddy-cli-delegate/README.md) packages a standalone cross-platform Skill built from the exact same `src/core/` source modules (zero runtime dependencies):
+
+- **Strict Open `SKILL.md` Layout**: `codebuddy-cli-delegate/SKILL.md`, `scripts/inspect-buddy.mjs`, `scripts/run-buddy.mjs`, and `references/`.
+- **Explicit Skill Path & `--cwd`**: Resolves scripts from the Skill directory without assuming shell `cwd`, requires explicit `--cwd <target-project-dir>`, and spills oversized outputs exclusively to `os.tmpdir()`.
+- **Zero Autonomous Outbound Network**: Update checks stay strictly in the Antigravity Sidecar UI (`registry.npmjs.org` and `api.github.com` read-only checks); standalone Skill scripts make zero `fetch()` calls.
+
+---
+
+## Security & Minimal Permissions
+
+- **Strict One-Way Delegation & Env Isolation**: Subprocesses inherit only minimal OS essentials (`SystemRoot`/`COMSPEC`/`USERPROFILE`/`APPDATA`/`LOCALAPPDATA`/`TEMP`/`TMP`/`PATH`/`HOME`), proxy settings (`HTTP_PROXY`/`HTTPS_PROXY`/`ALL_PROXY`/`NO_PROXY`), and `CODEBUDDY_*`/`WORKBUDDY_*`/`TENCENT_*` variables while stripping host/cloud keys.
+- **Minimal Command Allow List**: `node "<skill-dir>/scripts/inspect-buddy.mjs"` and `node "<skill-dir>/scripts/run-buddy.mjs"` (invoking local `codebuddy` only); the full Antigravity plugin additionally runs `dist/server.mjs`, `sidecars/dashboard/main.mjs`, `dist/hook-guard.mjs`, and Windows `taskkill` on explicit task cancelation.
+
+---
+
+## Testing & Dual-Track Packaging
 
 ```bash
-# Typecheck, build all bundles, run unit tests + security audit + real MCP E2E tests
+# Typecheck, build plugin + skill scripts, run unit tests + security/skill audits + real MCP E2E tests
 npm test
 
-# Build AGY-Market-compatible release tarball (.tar.gz + .sha256)
+# Build AGY-Market-compatible Antigravity plugin tarball (.tar.gz + .sha256)
 npm run pack:release
+
+# Build Agensi.io standalone cross-platform Skill zip (.zip + .sha256)
+npm run pack:skills
 ```
 
 ## License

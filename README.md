@@ -71,14 +71,35 @@ npm run install:local
 
 ---
 
-## 开发、测试与 Release 打包
+## 跨平台独立 Skill（Agensi.io / Claude Code / Cursor / Copilot）
+
+除了面向 Antigravity 的完整插件外，本仓库还在 [packages/codebuddy-cli-delegate/](./packages/codebuddy-cli-delegate/README.md) 提供可独立上架 **Agensi.io** 的跨平台单包 Skill（由同一套 `src/core/` 核心源码构建，零运行期第三方依赖）：
+
+- **根结构严格合规**：`codebuddy-cli-delegate/SKILL.md` + `scripts/inspect-buddy.mjs` + `scripts/run-buddy.mjs` + `references/`
+- **显式路径与工作区隔离**：脚本通过 `<skill-dir>/scripts/*.mjs` 绝对位置调用，强制要求显式传入 `--cwd <target-project-dir>`；超长终态结果自动截断并落盘至系统临时目录 `os.tmpdir()`（不写入用户项目目录）。
+- **零自主外网请求**：独立 Skill 脚本内不含任何更新检查或遥测请求，仅通过本机已认证的 `codebuddy` CLI 单向执行任务。
+
+---
+
+## 安全边界与最小权限声明
+
+- **单向调度 & 凭据隔离**：严格 `主 Agent -> 本地 codebuddy CLI` 单向控制；子进程仅透传关键 OS 变量（`SystemRoot`/`COMSPEC`/`USERPROFILE`/`APPDATA`/`LOCALAPPDATA`/`TEMP`/`TMP`/`PATH`/`HOME`）、代理变量（`HTTP_PROXY`/`HTTPS_PROXY`/`ALL_PROXY`/`NO_PROXY`）及 `CODEBUDDY_*`/`WORKBUDDY_*`/`TENCENT_*` 变量，主动剥离宿主/云端密钥。
+- **最小命令白名单**：独立 Skill 仅运行 `node "<skill-dir>/scripts/inspect-buddy.mjs"` 与 `node "<skill-dir>/scripts/run-buddy.mjs"`（内部只调用 `codebuddy`）；Antigravity 插件额外运行 `dist/server.mjs`、`sidecars/dashboard/main.mjs`、`dist/hook-guard.mjs` 及取消任务时的 `taskkill`（Windows）。
+- **外网端点说明**：仅 Antigravity Sidecar 看板中的「检查更新」功能访问只读公共元数据端点 `https://registry.npmjs.org/@tencent-ai/codebuddy-code/latest` 与 `https://api.github.com/repos/yu-drpku/agy-buddy/releases/latest`；独立 Skill 零外网请求。
+
+---
+
+## 开发、测试与双轨打包
 
 ```bash
-# 运行类型检查、全量打包、单元测试（含隐私安全审计 / Hooks / Sidecar / 动态目录）及真实 MCP E2E 测试
+# 运行类型检查、全量打包、单元测试（含核心安全/Hooks/Sidecar/动态目录/隐私与Skill合规审计）及真实 MCP E2E 测试
 npm test
 
-# 生成符合 AGY Market 规范的 Release 归档包 (.tar.gz + .sha256)
+# 1. 生成 Antigravity / AGY Market 插件归档 (.tar.gz + .sha256)
 npm run pack:release
+
+# 2. 生成 Agensi.io 跨平台独立 Skill 归档 (.zip + .sha256)
+npm run pack:skills
 ```
 
 ---
@@ -89,18 +110,19 @@ npm run pack:release
 agy-buddy/
 ├── plugin.json                        # Antigravity 插件清单
 ├── mcp_config.json                    # Stdio MCP 配置 (${PLUGIN_ROOT}/dist/server.mjs)
-├── hooks.json                         # SessionStart 胶囊 / PreToolUse 强确认 / Stop 防早退
+├── hooks.json                         # SessionStart 胶囊 / PreToolUse Fail-Closed 强确认 / Stop 防早退
 ├── assets/logo.svg                    # 光学棱镜图标
-├── agents/buddy-runner.md             # 省 Token 专职派单轮询子代理
-├── rules/AGENTS.md                    # 常驻调度与安全护栏规则
-├── skills/
-│   ├── buddy-delegate/SKILL.md        # 子代理协作标准 SOP
-│   └── buddy-panel/SKILL.md           # /buddy-panel 快捷呼出看板技能
-├── sidecars/dashboard/                # 原生右侧光学看板 (sidecar.json / main.mjs / index.html)
-├── src/                               # TypeScript 源码
-├── dist/                              # esbuild 打包的零依赖产物 (server.mjs / sidecar.mjs / hook-guard.mjs)
-├── scripts/                           # build.mjs / install-local.mjs / pack-release.mjs
-└── tests/                             # 单元测试、安全隐私审计测试与真实 MCP E2E 测试
+├── agents/buddy-runner.md             # Antigravity 省 Token 专职派单轮询子代理
+├── rules/AGENTS.md                    # Antigravity 常驻调度与安全护栏规则
+├── skills/                            # Antigravity 插件内技能 (buddy-delegate / buddy-panel)
+├── packages/codebuddy-cli-delegate/   # Agensi.io 跨平台独立 Skill 单包 (SKILL.md / scripts / references / README.md)
+├── sidecars/dashboard/                # 原生右侧光学看板 (sidecar.json / main.mjs / index.html / dev/)
+├── src/
+│   ├── core/                          # 平台无关核心层 (args-builder / codebuddy-cli / env-filter / result-spill / stream-parser / local-catalog / cli-entrypoints)
+│   └── antigravity/                   # Antigravity 宿主适配层 (server / task-manager / hook-guard / sidecar-server / shared-store / update-checker)
+├── dist/                              # Antigravity esbuild 产物 (server.mjs / sidecar.mjs / hook-guard.mjs)
+├── scripts/                           # build.mjs / install-local.mjs / pack-release.mjs / pack-skills.mjs
+└── tests/                             # 单元测试、核心安全审计、Skill 合规校验与真实 MCP E2E 测试
 ```
 
 ## License

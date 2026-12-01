@@ -31,6 +31,7 @@ export interface StreamSnapshot {
 const MAX_ACTIVITIES = 30;
 const MAX_NON_JSON_BYTES = 8192;
 const MAX_SUMMARY_CHARS = 120;
+const MAX_ASSISTANT_PREVIEW_CHARS = 512 * 1024;
 
 function truncate(text: string, maxLen: number): string {
   if (text.length <= maxLen) return text;
@@ -229,7 +230,11 @@ export class CodebuddyStreamParser {
       }
 
       if (textParts.length > 0) {
-        this.latestAssistantText = textParts.join('\n');
+        const joined = textParts.join('\n');
+        this.latestAssistantText =
+          joined.length > MAX_ASSISTANT_PREVIEW_CHARS
+            ? joined.slice(0, MAX_ASSISTANT_PREVIEW_CHARS)
+            : joined;
       }
       return;
     }

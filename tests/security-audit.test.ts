@@ -8,7 +8,17 @@ import { fileURLToPath } from 'node:url';
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.resolve(__dirname, '..');
 
-const SCAN_DIRS = ['src', 'scripts', 'sidecars', 'skills', 'agents', 'rules', 'tests', 'dist'];
+const SCAN_DIRS = [
+  'src',
+  'scripts',
+  'sidecars',
+  'skills',
+  'packages',
+  'agents',
+  'rules',
+  'tests',
+  'dist',
+];
 const SCAN_ROOT_FILES = [
   'plugin.json',
   'mcp_config.json',
@@ -84,4 +94,29 @@ test('Repository sidecars/dashboard/sidecar.json keeps generic command "node"', 
   const sidecarJsonPath = path.join(repoRoot, 'sidecars', 'dashboard', 'sidecar.json');
   const parsed = JSON.parse(fs.readFileSync(sidecarJsonPath, 'utf8')) as { command?: string };
   assert.equal(parsed.command, 'node');
+});
+
+test('Agensi.io standalone skill obeys open SKILL.md format and zero outbound network calls', () => {
+  const skillName = 'codebuddy-cli-delegate';
+  const skillRoot = path.join(repoRoot, 'packages', skillName);
+  const rootEntries = fs.readdirSync(skillRoot);
+
+  assert.ok(rootEntries.includes('SKILL.md'), 'Must include uppercase SKILL.md at Skill root');
+  assert.ok(!rootEntries.includes(skillName), 'Must not nest duplicate folder');
+
+  const skillMd = fs.readFileSync(path.join(skillRoot, 'SKILL.md'), 'utf8');
+  assert.match(skillMd, /^---\r?\n[\s\S]*?\bname:\s*codebuddy-cli-delegate\b/);
+  assert.ok(!skillMd.includes('sidecar://'));
+  assert.ok(!skillMd.includes('customization://'));
+  assert.ok(!skillMd.includes('buddy_start_task'));
+  assert.ok(!skillMd.includes('invoke_subagent'));
+
+  for (const scriptName of ['inspect-buddy.mjs', 'run-buddy.mjs']) {
+    const scriptPath = path.join(skillRoot, 'scripts', scriptName);
+    assert.ok(fs.existsSync(scriptPath), `Expected built script ${scriptName}`);
+    const content = fs.readFileSync(scriptPath, 'utf8');
+    assert.ok(!/\bfetch\s*\(/.test(content), `${scriptName} must not invoke fetch()`);
+    assert.ok(!content.includes('registry.npmjs.org'));
+    assert.ok(!content.includes('api.github.com'));
+  }
 });

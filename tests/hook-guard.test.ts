@@ -3,8 +3,8 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
-import { evaluateHookPayload } from '../src/hook-guard.js';
-import { loadTasks, upsertTaskRecord } from '../src/shared-store.js';
+import { evaluateHookPayload } from '../src/antigravity/hook-guard.js';
+import { loadTasks, upsertTaskRecord } from '../src/antigravity/shared-store.js';
 
 test('SessionStart hook injects zero-token user_markdown pill with agy-buddy links', () => {
   const result = evaluateHookPayload({
@@ -87,6 +87,51 @@ test('PreToolUse hook enforces force_ask on mode=write and auto-allows readonly'
     },
   });
   assert.deepEqual(unrelatedDecision, {});
+
+  const spoofedServerDecision = evaluateHookPayload({
+    hookEventName: 'PreToolUse',
+    toolCall: {
+      name: 'call_mcp_tool',
+      args: {
+        ServerName: 'other_server',
+        ToolName: 'buddy_start_task',
+        Arguments: { prompt: 'hello', cwd: '/workspace/a', mode: 'write' },
+      },
+    },
+  });
+  assert.deepEqual(spoofedServerDecision, {});
+
+  const malformedDecision = evaluateHookPayload({
+    hookEventName: 'PreToolUse',
+    toolCall: {
+      name: 'call_mcp_tool',
+      args: {
+        ServerName: 'agy-buddy_buddy',
+        ToolName: 'buddy_start_task',
+        Arguments: '{broken-json',
+      },
+    },
+  });
+  assert.equal(malformedDecision.decision, 'force_ask');
+
+  const uppercaseModeDecision = evaluateHookPayload({
+    hookEventName: 'PreToolUse',
+    toolCall: {
+      name: 'call_mcp_tool',
+      args: {
+        ServerName: 'agy-buddy_buddy',
+        ToolName: 'buddy_start_task',
+        Arguments: {
+          prompt: 'Edit',
+          cwd: '/workspace/demo-app',
+          mode: 'WRITE',
+          add_dirs: ['/workspace/extra-dir'],
+        },
+      },
+    },
+  });
+  assert.equal(uppercaseModeDecision.decision, 'force_ask');
+  assert.ok(String(uppercaseModeDecision.reason).includes('/workspace/extra-dir'));
 });
 
 test('Stop hook blocks premature termination while alive tasks run, avoids loops, and reconciles dead PIDs', () => {

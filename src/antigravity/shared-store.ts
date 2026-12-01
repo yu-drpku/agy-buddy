@@ -2,7 +2,7 @@ import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import type { ActivityEntry } from './stream-parser.js';
+import type { ActivityEntry } from '../core/stream-parser.js';
 
 export type PersistedTaskStatus =
   | 'running'
@@ -41,6 +41,7 @@ export interface PersistedTaskRecord {
   recent_activities: ActivityEntry[];
   latest_text_preview?: string;
   result?: string;
+  spill_path?: string;
   permission_denials?: unknown[];
   exit_code?: number | null;
   error?: string;
@@ -87,6 +88,74 @@ export interface ModelUsageSummary {
 }
 
 const MAX_PERSISTED_TASKS = 100;
+const LOCK_STALE_MS = 10_000;
+const LOCK_MAX_WAIT_MS = 600;
+const RESERVED_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
+const sleepBuffer = new Int32Array(new SharedArrayBuffer(4));
+
+function sleepSync(ms: number): void {
+  try {
+    Atomics.wait(sleepBuffer, 0, 0, ms);
+  } catch {
+    const until = Date.now() + ms;
+    while (Date.now() < until) {
+      // Fallback wait if SharedArrayBuffer is unavailable.
+    }
+  }
+}
+
+/**
+ * Coordinates cross-process read-modify-write mutations on `tasks.json` / `prefs.json`
+ * via an exclusive lockfile with stale-lock recovery.
+ */
+function withStoreLock<T>(targetPath: string, fn: () => T): T {
+  fs.mkdirSync(path.dirname(targetPath), { recursive: true });
+  const lockPath = `${targetPath}.lock`;
+  const deadline = Date.now() + LOCK_MAX_WAIT_MS;
+  let acquired = false;
+
+  while (!acquired) {
+    try {
+      const fd = fs.openSync(lockPath, 'wx');
+      try {
+        fs.writeFileSync(fd, `${process.pid}\n`, 'utf8');
+      } finally {
+        fs.closeSync(fd);
+      }
+      acquired = true;
+    } catch (err) {
+      const code = (err as NodeJS.ErrnoException | undefined)?.code;
+      if (code !== 'EEXIST') {
+        break;
+      }
+      try {
+        const st = fs.statSync(lockPath);
+        if (Date.now() - st.mtimeMs > LOCK_STALE_MS) {
+          fs.unlinkSync(lockPath);
+          continue;
+        }
+      } catch {
+        continue;
+      }
+      if (Date.now() >= deadline) {
+        break;
+      }
+      sleepSync(12);
+    }
+  }
+
+  try {
+    return fn();
+  } finally {
+    if (acquired) {
+      try {
+        fs.unlinkSync(lockPath);
+      } catch {
+        // Ignore lock cleanup race.
+      }
+    }
+  }
+}
 
 export function resolvePluginDataDir(): string {
   const fromEnv = process.env.PLUGIN_DATA?.trim();
@@ -202,48 +271,67 @@ export function upsertTaskRecord(
   record: PersistedTaskRecord,
   dataDir = resolvePluginDataDir(),
 ): PersistedTaskRecord[] {
-  const existing = loadTasks(dataDir);
-  const filtered = existing.filter((item) => item.task_id !== record.task_id);
-  filtered.unshift(record);
-  saveTasks(filtered, dataDir);
-  return filtered;
+  return withStoreLock(getTasksFilePath(dataDir), () => {
+    const existing = loadTasks(dataDir);
+    const filtered = existing.filter((item) => item.task_id !== record.task_id);
+    filtered.unshift(record);
+    saveTasks(filtered, dataDir);
+    return filtered;
+  });
 }
 
 export function reconcileStaleRunningTasks(
   dataDir = resolvePluginDataDir(),
 ): PersistedTaskRecord[] {
-  const tasks = loadTasks(dataDir);
-  let changed = false;
-  const nowIso = new Date().toISOString();
+  return withStoreLock(getTasksFilePath(dataDir), () => {
+    const tasks = loadTasks(dataDir);
+    let changed = false;
+    const nowIso = new Date().toISOString();
 
-  const updated = tasks.map((task) => {
-    if (task.status !== 'running') return task;
-    if (typeof task.pid === 'number' && !isPidAlive(task.pid)) {
-      changed = true;
-      return {
-        ...task,
-        status: 'interrupted' as const,
-        updated_at: nowIso,
-        finished_at: nowIso,
-        error: 'Process is no longer running (reconciled)',
-      };
+    const updated = tasks.map((task) => {
+      if (task.status !== 'running') return task;
+      if (typeof task.pid === 'number' && !isPidAlive(task.pid)) {
+        changed = true;
+        return {
+          ...task,
+          status: 'interrupted' as const,
+          updated_at: nowIso,
+          finished_at: nowIso,
+          error: 'Process is no longer running (reconciled)',
+        };
+      }
+      return task;
+    });
+
+    if (changed) {
+      saveTasks(updated, dataDir);
     }
-    return task;
+    return updated;
   });
-
-  if (changed) {
-    saveTasks(updated, dataDir);
-  }
-  return updated;
 }
 
 export function clearFinishedTasks(dataDir = resolvePluginDataDir()): PersistedTaskRecord[] {
-  const tasks = reconcileStaleRunningTasks(dataDir);
-  const remaining = tasks.filter((task) => task.status === 'running');
-  if (remaining.length !== tasks.length) {
-    saveTasks(remaining, dataDir);
-  }
-  return remaining;
+  return withStoreLock(getTasksFilePath(dataDir), () => {
+    const tasks = loadTasks(dataDir);
+    const nowIso = new Date().toISOString();
+    const reconciled = tasks.map((task) => {
+      if (task.status === 'running' && typeof task.pid === 'number' && !isPidAlive(task.pid)) {
+        return {
+          ...task,
+          status: 'interrupted' as const,
+          updated_at: nowIso,
+          finished_at: nowIso,
+          error: 'Process is no longer running (reconciled)',
+        };
+      }
+      return task;
+    });
+    const remaining = reconciled.filter((task) => task.status === 'running');
+    if (remaining.length !== tasks.length) {
+      saveTasks(remaining, dataDir);
+    }
+    return remaining;
+  });
 }
 
 export function writeCancelFlag(taskId: string, dataDir = resolvePluginDataDir()): void {
@@ -263,10 +351,23 @@ export function consumeCancelFlag(taskId: string, dataDir = resolvePluginDataDir
   return true;
 }
 
+function sanitizeNotesRecord(raw: unknown): Record<string, string> {
+  const notes = Object.create(null) as Record<string, string>;
+  if (raw && typeof raw === 'object' && !Array.isArray(raw)) {
+    for (const [k, v] of Object.entries(raw as Record<string, unknown>)) {
+      if (RESERVED_KEYS.has(k)) continue;
+      if (typeof v === 'string' && v.trim()) {
+        notes[k] = v.trim();
+      }
+    }
+  }
+  return notes;
+}
+
 export function loadPrefs(dataDir = resolvePluginDataDir()): PluginPrefs {
   const filePath = getPrefsFilePath(dataDir);
   const fallback: PluginPrefs = {
-    modelNotes: {},
+    modelNotes: Object.create(null) as Record<string, string>,
     pinnedProjects: [],
   };
   try {
@@ -278,19 +379,17 @@ export function loadPrefs(dataDir = resolvePluginDataDir()): PluginPrefs {
       typeof obj.defaultModel === 'string' && obj.defaultModel.trim()
         ? obj.defaultModel.trim()
         : undefined;
-    const modelNotes: Record<string, string> = {};
-    if (obj.modelNotes && typeof obj.modelNotes === 'object' && !Array.isArray(obj.modelNotes)) {
-      for (const [k, v] of Object.entries(obj.modelNotes as Record<string, unknown>)) {
-        if (typeof v === 'string' && v.trim()) {
-          modelNotes[k] = v.trim();
-        }
-      }
-    }
+    const modelNotes = sanitizeNotesRecord(obj.modelNotes);
     const pinnedProjects: PinnedProject[] = Array.isArray(obj.pinnedProjects)
       ? obj.pinnedProjects
           .filter(
             (p): p is PinnedProject =>
-              Boolean(p && typeof p === 'object' && typeof (p as PinnedProject).path === 'string'),
+              Boolean(
+                p &&
+                  typeof p === 'object' &&
+                  typeof (p as PinnedProject).path === 'string' &&
+                  (p as PinnedProject).path.trim(),
+              ),
           )
           .map((p) => ({
             path: p.path.trim(),
@@ -316,24 +415,29 @@ export function savePrefs(
   patch: Partial<PluginPrefs>,
   dataDir = resolvePluginDataDir(),
 ): PluginPrefs {
-  const current = loadPrefs(dataDir);
-  const next: PluginPrefs = {
-    modelNotes:
-      patch.modelNotes !== undefined ? { ...patch.modelNotes } : { ...current.modelNotes },
-    pinnedProjects:
-      patch.pinnedProjects !== undefined ? [...patch.pinnedProjects] : [...current.pinnedProjects],
-    updatedAt: new Date().toISOString(),
-  };
+  const filePath = getPrefsFilePath(dataDir);
+  return withStoreLock(filePath, () => {
+    const current = loadPrefs(dataDir);
+    const next: PluginPrefs = {
+      modelNotes:
+        patch.modelNotes !== undefined
+          ? sanitizeNotesRecord(patch.modelNotes)
+          : sanitizeNotesRecord(current.modelNotes),
+      pinnedProjects:
+        patch.pinnedProjects !== undefined ? [...patch.pinnedProjects] : [...current.pinnedProjects],
+      updatedAt: new Date().toISOString(),
+    };
 
-  if (patch.defaultModel !== undefined) {
-    const trimmed = patch.defaultModel.trim();
-    if (trimmed) next.defaultModel = trimmed;
-  } else if (current.defaultModel) {
-    next.defaultModel = current.defaultModel;
-  }
+    if (patch.defaultModel !== undefined) {
+      const trimmed = patch.defaultModel.trim();
+      if (trimmed) next.defaultModel = trimmed;
+    } else if (current.defaultModel) {
+      next.defaultModel = current.defaultModel;
+    }
 
-  writeJsonAtomic(getPrefsFilePath(dataDir), next);
-  return next;
+    writeJsonAtomic(filePath, next);
+    return next;
+  });
 }
 
 function asNumber(val: unknown): number {

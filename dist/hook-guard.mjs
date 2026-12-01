@@ -1,15 +1,73 @@
 import { createRequire as __createRequire } from 'node:module'; const require = __createRequire(import.meta.url);
 
-// src/hook-guard.ts
+// src/antigravity/hook-guard.ts
 import fs3 from "node:fs";
 import path3 from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
-// src/shared-store.ts
+// src/antigravity/shared-store.ts
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 var MAX_PERSISTED_TASKS = 100;
+var LOCK_STALE_MS = 1e4;
+var LOCK_MAX_WAIT_MS = 600;
+var sleepBuffer = new Int32Array(new SharedArrayBuffer(4));
+function sleepSync(ms) {
+  try {
+    Atomics.wait(sleepBuffer, 0, 0, ms);
+  } catch {
+    const until = Date.now() + ms;
+    while (Date.now() < until) {
+    }
+  }
+}
+function withStoreLock(targetPath, fn) {
+  fs.mkdirSync(path.dirname(targetPath), { recursive: true });
+  const lockPath = `${targetPath}.lock`;
+  const deadline = Date.now() + LOCK_MAX_WAIT_MS;
+  let acquired = false;
+  while (!acquired) {
+    try {
+      const fd = fs.openSync(lockPath, "wx");
+      try {
+        fs.writeFileSync(fd, `${process.pid}
+`, "utf8");
+      } finally {
+        fs.closeSync(fd);
+      }
+      acquired = true;
+    } catch (err) {
+      const code = err?.code;
+      if (code !== "EEXIST") {
+        break;
+      }
+      try {
+        const st = fs.statSync(lockPath);
+        if (Date.now() - st.mtimeMs > LOCK_STALE_MS) {
+          fs.unlinkSync(lockPath);
+          continue;
+        }
+      } catch {
+        continue;
+      }
+      if (Date.now() >= deadline) {
+        break;
+      }
+      sleepSync(12);
+    }
+  }
+  try {
+    return fn();
+  } finally {
+    if (acquired) {
+      try {
+        fs.unlinkSync(lockPath);
+      } catch {
+      }
+    }
+  }
+}
 function resolvePluginDataDir() {
   const fromEnv = process.env.PLUGIN_DATA?.trim();
   if (fromEnv) return fromEnv;
@@ -80,30 +138,32 @@ function saveTasks(tasks, dataDir) {
   writeJsonAtomic(getTasksFilePath(dataDir), trimmed);
 }
 function reconcileStaleRunningTasks(dataDir = resolvePluginDataDir()) {
-  const tasks = loadTasks(dataDir);
-  let changed = false;
-  const nowIso = (/* @__PURE__ */ new Date()).toISOString();
-  const updated = tasks.map((task) => {
-    if (task.status !== "running") return task;
-    if (typeof task.pid === "number" && !isPidAlive(task.pid)) {
-      changed = true;
-      return {
-        ...task,
-        status: "interrupted",
-        updated_at: nowIso,
-        finished_at: nowIso,
-        error: "Process is no longer running (reconciled)"
-      };
+  return withStoreLock(getTasksFilePath(dataDir), () => {
+    const tasks = loadTasks(dataDir);
+    let changed = false;
+    const nowIso = (/* @__PURE__ */ new Date()).toISOString();
+    const updated = tasks.map((task) => {
+      if (task.status !== "running") return task;
+      if (typeof task.pid === "number" && !isPidAlive(task.pid)) {
+        changed = true;
+        return {
+          ...task,
+          status: "interrupted",
+          updated_at: nowIso,
+          finished_at: nowIso,
+          error: "Process is no longer running (reconciled)"
+        };
+      }
+      return task;
+    });
+    if (changed) {
+      saveTasks(updated, dataDir);
     }
-    return task;
+    return updated;
   });
-  if (changed) {
-    saveTasks(updated, dataDir);
-  }
-  return updated;
 }
 
-// src/sidecar-bootstrap.ts
+// src/antigravity/sidecar-bootstrap.ts
 import fs2 from "node:fs";
 import path2 from "node:path";
 function isInstalledPluginDir(pluginRoot) {
@@ -112,6 +172,26 @@ function isInstalledPluginDir(pluginRoot) {
   if (fs2.existsSync(path2.join(pluginRoot, "node_modules"))) return false;
   const parentName = path2.basename(path2.dirname(pluginRoot)).toLowerCase();
   return Boolean(process.env.PLUGIN_ROOT) || parentName === "plugins";
+}
+function patchHookEntryCommand(entry, nodeExe, hookScriptPath) {
+  if (!entry || typeof entry !== "object") return false;
+  const obj = entry;
+  let changed = false;
+  if (typeof obj.command === "string") {
+    const trimmed = obj.command.trim();
+    if (trimmed === "node dist/hook-guard.mjs" || trimmed === "node ${PLUGIN_ROOT}/dist/hook-guard.mjs" || trimmed === '"node" "${PLUGIN_ROOT}/dist/hook-guard.mjs"') {
+      obj.command = `"${nodeExe}" "${hookScriptPath}"`;
+      changed = true;
+    }
+  }
+  if (Array.isArray(obj.hooks)) {
+    for (const nested of obj.hooks) {
+      if (patchHookEntryCommand(nested, nodeExe, hookScriptPath)) {
+        changed = true;
+      }
+    }
+  }
+  return changed;
 }
 function ensureWindowsSidecarNodePath(pluginRoot) {
   try {
@@ -124,23 +204,46 @@ function ensureWindowsSidecarNodePath(pluginRoot) {
     if (path2.basename(process.execPath).toLowerCase() !== "node.exe" || !fs2.existsSync(process.execPath)) {
       return { updated: false };
     }
+    let anyUpdated = false;
     const sidecarJsonPath = path2.join(pluginRoot, "sidecars", "dashboard", "sidecar.json");
-    if (!fs2.existsSync(sidecarJsonPath)) {
-      return { updated: false };
+    if (fs2.existsSync(sidecarJsonPath)) {
+      const parsed = JSON.parse(fs2.readFileSync(sidecarJsonPath, "utf8"));
+      if (parsed && typeof parsed === "object" && parsed.command === "node") {
+        parsed.command = process.execPath;
+        writeJsonAtomic(sidecarJsonPath, parsed);
+        anyUpdated = true;
+      }
     }
-    const parsed = JSON.parse(fs2.readFileSync(sidecarJsonPath, "utf8"));
-    if (!parsed || typeof parsed !== "object" || parsed.command !== "node") {
-      return { updated: false };
+    const hooksJsonPath = path2.join(pluginRoot, "hooks.json");
+    const hookScriptPath = path2.join(pluginRoot, "dist", "hook-guard.mjs");
+    if (fs2.existsSync(hooksJsonPath) && fs2.existsSync(hookScriptPath)) {
+      const parsedHooks = JSON.parse(fs2.readFileSync(hooksJsonPath, "utf8"));
+      if (parsedHooks && typeof parsedHooks === "object") {
+        let hooksChanged = false;
+        for (const group of Object.values(parsedHooks)) {
+          if (!group || typeof group !== "object") continue;
+          for (const entries of Object.values(group)) {
+            if (!Array.isArray(entries)) continue;
+            for (const entry of entries) {
+              if (patchHookEntryCommand(entry, process.execPath, hookScriptPath)) {
+                hooksChanged = true;
+              }
+            }
+          }
+        }
+        if (hooksChanged) {
+          writeJsonAtomic(hooksJsonPath, parsedHooks);
+          anyUpdated = true;
+        }
+      }
     }
-    parsed.command = process.execPath;
-    writeJsonAtomic(sidecarJsonPath, parsed);
-    return { updated: true, command: process.execPath };
+    return anyUpdated ? { updated: true, command: process.execPath } : { updated: false };
   } catch {
     return { updated: false };
   }
 }
 
-// src/hook-guard.ts
+// src/antigravity/hook-guard.ts
 var STOP_EXEMPT_REASONS = /* @__PURE__ */ new Set([
   "USER_CANCELED",
   "ERROR",
@@ -152,27 +255,48 @@ var SESSION_BANNER_MARKDOWN = "\u25C6 **AGY Buddy** \xB7 [\u6253\u5F00\u53F3\u4F
 function asRecord(val) {
   return val && typeof val === "object" && !Array.isArray(val) ? val : void 0;
 }
+function isBuddyServerName(serverName) {
+  const trimmed = serverName.trim();
+  if (!trimmed) return true;
+  return trimmed === "agy-buddy_buddy" || trimmed === "buddy" || trimmed.endsWith("_buddy");
+}
+function sanitizeDisplaySnippet(text, maxLen = 120) {
+  const cleaned = text.replace(/[\r\n\0]+/g, " ").trim();
+  if (cleaned.length <= maxLen) return cleaned;
+  return `${cleaned.slice(0, maxLen - 3)}...`;
+}
 function extractBuddyStartTaskArgs(toolCall) {
-  if (!toolCall || typeof toolCall.name !== "string") return null;
+  if (!toolCall || typeof toolCall.name !== "string") return { matched: false };
   const name = toolCall.name;
   const args = asRecord(toolCall.args);
   if (name === "call_mcp_tool") {
     const toolName = typeof args?.ToolName === "string" ? args.ToolName : "";
-    if (toolName !== "buddy_start_task") return null;
+    if (toolName !== "buddy_start_task") return { matched: false };
+    if (typeof args?.ServerName === "string" && !isBuddyServerName(args.ServerName)) {
+      return { matched: false };
+    }
     const rawInner = args?.Arguments;
     if (typeof rawInner === "string") {
       try {
-        return asRecord(JSON.parse(rawInner)) ?? {};
+        const parsed = asRecord(JSON.parse(rawInner));
+        if (!parsed) {
+          return { matched: true, parseFailed: true, args: {} };
+        }
+        return { matched: true, parseFailed: false, args: parsed };
       } catch {
-        return {};
+        return { matched: true, parseFailed: true, args: {} };
       }
     }
-    return asRecord(rawInner) ?? {};
+    const objInner = asRecord(rawInner);
+    if (rawInner !== void 0 && !objInner) {
+      return { matched: true, parseFailed: true, args: {} };
+    }
+    return { matched: true, parseFailed: false, args: objInner ?? {} };
   }
   if (name === "buddy_start_task" || name.endsWith("_buddy_start_task")) {
-    return args ?? {};
+    return { matched: true, parseFailed: false, args: args ?? {} };
   }
-  return null;
+  return { matched: false };
 }
 function evaluateHookPayload(payload, dataDir = resolvePluginDataDir(), pluginRoot) {
   const eventName = payload?.hookEventName;
@@ -194,16 +318,27 @@ function evaluateHookPayload(payload, dataDir = resolvePluginDataDir(), pluginRo
     };
   }
   if (eventName === "PreToolUse") {
-    const startArgs = extractBuddyStartTaskArgs(payload.toolCall);
-    if (!startArgs) {
+    const extracted = extractBuddyStartTaskArgs(payload.toolCall);
+    if (!extracted.matched) {
       return {};
     }
-    const mode = typeof startArgs.mode === "string" ? startArgs.mode.trim() : "readonly";
-    if (mode === "write") {
-      const cwd = typeof startArgs.cwd === "string" && startArgs.cwd.trim() ? startArgs.cwd.trim() : "\u672A\u6307\u5B9A";
+    if (extracted.parseFailed) {
       return {
         decision: "force_ask",
-        reason: `[AGY Buddy \u5B89\u5168\u62A4\u680F] \u5B50\u4EE3\u7406\u8BF7\u6C42\u5199\u5165/\u547D\u4EE4\u6267\u884C\u6743\u9650 (mode=write)\uFF0C\u76EE\u6807\u76EE\u5F55: ${cwd}\u3002\u8BF7\u786E\u8BA4\u662F\u5426\u653E\u884C\u3002`
+        reason: "[AGY Buddy \u5B89\u5168\u62A4\u680F] buddy_start_task \u53C2\u6570\u89E3\u6790\u5931\u8D25\uFF0C\u5DF2\u6309 Fail-Closed \u7B56\u7565\u8981\u6C42\u4EBA\u5DE5\u786E\u8BA4\u540E\u653E\u884C\u3002"
+      };
+    }
+    const startArgs = extracted.args;
+    const rawMode = startArgs.mode;
+    const mode = rawMode === void 0 ? "readonly" : typeof rawMode === "string" ? rawMode.trim() : "";
+    if (mode !== "readonly") {
+      const cwd = typeof startArgs.cwd === "string" && startArgs.cwd.trim() ? sanitizeDisplaySnippet(startArgs.cwd, 120) : "\u672A\u6307\u5B9A";
+      const addDirs = Array.isArray(startArgs.add_dirs) ? startArgs.add_dirs.filter((d) => typeof d === "string" && Boolean(d.trim())).slice(0, 4).map((d) => sanitizeDisplaySnippet(d, 80)) : [];
+      const addDirsText = addDirs.length > 0 ? `\uFF0C\u9644\u52A0\u6388\u6743\u76EE\u5F55: [${addDirs.join(", ")}]` : "";
+      const modeLabel = mode || String(rawMode ?? "unknown");
+      return {
+        decision: "force_ask",
+        reason: `[AGY Buddy \u5B89\u5168\u62A4\u680F] \u5B50\u4EE3\u7406\u8BF7\u6C42\u5199\u5165/\u547D\u4EE4\u6267\u884C\u6743\u9650 (mode=${sanitizeDisplaySnippet(modeLabel, 24)})\uFF0C\u76EE\u6807\u76EE\u5F55: ${cwd}${addDirsText}\u3002\u8BF7\u786E\u8BA4\u662F\u5426\u653E\u884C\u3002`
       };
     }
     return {

@@ -3258,8 +3258,8 @@ var require_utils = __commonJS({
       }
       return ind;
     }
-    function removeDotSegments(path6) {
-      let input = path6;
+    function removeDotSegments(path7) {
+      let input = path7;
       const output = [];
       let nextSlash = -1;
       let len = 0;
@@ -3333,11 +3333,11 @@ var require_utils = __commonJS({
       }
       return output.join("");
     }
-    function removeDotSegmentsRelative(path6) {
-      if (path6 === "" || path6[0] === "/") {
-        return removeDotSegments(path6);
+    function removeDotSegmentsRelative(path7) {
+      if (path7 === "" || path7[0] === "/") {
+        return removeDotSegments(path7);
       }
-      const segments = path6.split("/");
+      const segments = path7.split("/");
       const last = segments.length - 1;
       const output = [];
       let trailingDirectory = false;
@@ -3700,8 +3700,8 @@ var require_schemes = __commonJS({
       }
       if (wsComponent.resourceName) {
         const queryIndex = wsComponent.resourceName.indexOf("?");
-        const path6 = queryIndex === -1 ? wsComponent.resourceName : wsComponent.resourceName.slice(0, queryIndex);
-        wsComponent.path = path6 && path6 !== "/" ? path6 : void 0;
+        const path7 = queryIndex === -1 ? wsComponent.resourceName : wsComponent.resourceName.slice(0, queryIndex);
+        wsComponent.path = path7 && path7 !== "/" ? path7 : void 0;
         wsComponent.query = queryIndex === -1 ? void 0 : wsComponent.resourceName.slice(queryIndex + 1);
         wsComponent.resourceName = void 0;
       }
@@ -7238,12 +7238,12 @@ var require_dist = __commonJS({
         throw new Error(`Unknown format "${name}"`);
       return f;
     };
-    function addFormats(ajv, list, fs6, exportName) {
+    function addFormats(ajv, list, fs7, exportName) {
       var _a;
       var _b;
       (_a = (_b = ajv.opts.code).formats) !== null && _a !== void 0 ? _a : _b.formats = (0, codegen_1._)`require("ajv-formats/dist/formats").${exportName}`;
       for (const f of list)
-        ajv.addFormat(f, fs6[f]);
+        ajv.addFormat(f, fs7[f]);
     }
     module.exports = exports = formatsPlugin;
     Object.defineProperty(exports, "__esModule", { value: true });
@@ -7251,8 +7251,8 @@ var require_dist = __commonJS({
   }
 });
 
-// src/server.ts
-import path5 from "node:path";
+// src/antigravity/server.ts
+import path6 from "node:path";
 import { fileURLToPath } from "node:url";
 
 // node_modules/zod/v3/external.js
@@ -7733,8 +7733,8 @@ function getErrorMap() {
 
 // node_modules/zod/v3/helpers/parseUtil.js
 var makeIssue = (params) => {
-  const { data, path: path6, errorMaps, issueData } = params;
-  const fullPath = [...path6, ...issueData.path || []];
+  const { data, path: path7, errorMaps, issueData } = params;
+  const fullPath = [...path7, ...issueData.path || []];
   const fullIssue = {
     ...issueData,
     path: fullPath
@@ -7850,11 +7850,11 @@ var errorUtil;
 
 // node_modules/zod/v3/types.js
 var ParseInputLazyPath = class {
-  constructor(parent, value, path6, key) {
+  constructor(parent, value, path7, key) {
     this._cachedPath = [];
     this.parent = parent;
     this.data = value;
-    this._path = path6;
+    this._path = path7;
     this._key = key;
   }
   get path() {
@@ -11492,10 +11492,10 @@ function assignProp(target, prop, value) {
     configurable: true
   });
 }
-function getElementAtPath(obj, path6) {
-  if (!path6)
+function getElementAtPath(obj, path7) {
+  if (!path7)
     return obj;
-  return path6.reduce((acc, key) => acc?.[key], obj);
+  return path7.reduce((acc, key) => acc?.[key], obj);
 }
 function promiseAllObject(promisesObj) {
   const keys = Object.keys(promisesObj);
@@ -11815,11 +11815,11 @@ function aborted(x, startIndex = 0) {
   }
   return false;
 }
-function prefixIssues(path6, issues) {
+function prefixIssues(path7, issues) {
   return issues.map((iss) => {
     var _a;
     (_a = iss).path ?? (_a.path = []);
-    iss.path.unshift(path6);
+    iss.path.unshift(path7);
     return iss;
   });
 }
@@ -15232,11 +15232,11 @@ function normalizeObjectSchema(schema) {
   }
   return void 0;
 }
-function getDotPath(path6) {
-  if (path6.length === 0) {
+function getDotPath(path7) {
+  if (path7.length === 0) {
     return "object root";
   }
-  return path6.reduce((acc, seg, index) => {
+  return path7.reduce((acc, seg, index) => {
     if (index === 0) {
       return String(seg);
     }
@@ -21564,17 +21564,111 @@ var StdioServerTransport = class {
   }
 };
 
-// src/codebuddy-cli.ts
-import { spawn as spawn2 } from "node:child_process";
-import fs3 from "node:fs";
-import os3 from "node:os";
-import path3 from "node:path";
+// src/core/codebuddy-cli.ts
+import { spawn } from "node:child_process";
+import fs2 from "node:fs";
+import os2 from "node:os";
+import path2 from "node:path";
 
-// src/local-catalog.ts
+// src/core/env-filter.ts
+var EXACT_ALLOWED_ENV_KEYS = /* @__PURE__ */ new Set([
+  // Windows critical OS & shell resolution variables
+  "SYSTEMROOT",
+  "SYSTEMDRIVE",
+  "WINDIR",
+  "COMSPEC",
+  "USERPROFILE",
+  "HOMEDRIVE",
+  "HOMEPATH",
+  "APPDATA",
+  "LOCALAPPDATA",
+  "TEMP",
+  "TMP",
+  "PATH",
+  "PATHEXT",
+  "PROGRAMFILES",
+  "PROGRAMFILES(X86)",
+  "COMMONPROGRAMFILES",
+  "COMMONPROGRAMFILES(X86)",
+  "PROGRAMDATA",
+  "PUBLIC",
+  "OS",
+  "PROCESSOR_ARCHITECTURE",
+  "NUMBER_OF_PROCESSORS",
+  // POSIX runtime & locale variables
+  "HOME",
+  "USER",
+  "LOGNAME",
+  "SHELL",
+  "TMPDIR",
+  "LANG",
+  "LC_ALL",
+  "LC_CTYPE",
+  "TERM",
+  "COLORTERM",
+  "TZ",
+  "XDG_CONFIG_HOME",
+  "XDG_CACHE_HOME",
+  "XDG_DATA_HOME",
+  "XDG_RUNTIME_DIR",
+  // Network proxy & TLS certificate trust variables
+  "HTTP_PROXY",
+  "HTTPS_PROXY",
+  "ALL_PROXY",
+  "NO_PROXY",
+  "NODE_EXTRA_CA_CERTS",
+  "SSL_CERT_FILE",
+  "SSL_CERT_DIR",
+  "NODE_ENV",
+  "NODE_OPTIONS"
+]);
+var ALLOWED_ENV_PREFIXES = ["CODEBUDDY_", "WORKBUDDY_", "TENCENT_"];
+var BLOCKED_ENV_PREFIXES = [
+  "ANTIGRAVITY_",
+  "GOOGLE_",
+  "GEMINI_",
+  "GCP_",
+  "AWS_",
+  "AZURE_",
+  "OPENAI_",
+  "ANTHROPIC_",
+  "PLUGIN_"
+];
+var BLOCKED_EXACT_KEYS = /* @__PURE__ */ new Set(["GITHUB_TOKEN", "GH_TOKEN", "NPM_TOKEN"]);
+function buildSafeChildEnv(sourceEnv = process.env, extra = {}) {
+  const out = {};
+  const seenLower = /* @__PURE__ */ new Map();
+  const isWin = process.platform === "win32";
+  for (const [key, val] of Object.entries(sourceEnv)) {
+    if (typeof val !== "string") continue;
+    const upper = key.toUpperCase();
+    if (BLOCKED_EXACT_KEYS.has(upper)) continue;
+    if (BLOCKED_ENV_PREFIXES.some((prefix) => upper.startsWith(prefix))) continue;
+    const isAllowedExact = EXACT_ALLOWED_ENV_KEYS.has(upper);
+    const isAllowedPrefix = ALLOWED_ENV_PREFIXES.some((prefix) => upper.startsWith(prefix));
+    if (!isAllowedExact && !isAllowedPrefix) continue;
+    if (isWin) {
+      const lower = key.toLowerCase();
+      const prevKey = seenLower.get(lower);
+      if (prevKey) delete out[prevKey];
+      seenLower.set(lower, key);
+    }
+    out[key] = val;
+  }
+  for (const [key, val] of Object.entries(extra)) {
+    if (typeof val === "string") {
+      out[key] = val;
+    }
+  }
+  return out;
+}
+
+// src/core/local-catalog.ts
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 var MAX_INFO_FILE_BYTES = 2 * 1024 * 1024;
+var MAX_HISTORY_READ_BYTES = 2 * 1024 * 1024;
 var MEDIA_ONLY_TAGS = /* @__PURE__ */ new Set([
   "text-to-image",
   "image-to-image",
@@ -21779,262 +21873,11 @@ function readDynamicModelCatalog(cliHelpModels = [], options) {
   };
 }
 
-// src/shared-store.ts
-import { spawn } from "node:child_process";
-import fs2 from "node:fs";
-import os2 from "node:os";
-import path2 from "node:path";
-var MAX_PERSISTED_TASKS = 100;
-function resolvePluginDataDir() {
-  const fromEnv = process.env.PLUGIN_DATA?.trim();
-  if (fromEnv) return fromEnv;
-  return path2.join(os2.homedir(), ".gemini", "antigravity", "plugin_data", "agy-buddy");
-}
-function getTasksFilePath(dataDir2) {
-  return path2.join(dataDir2, "tasks.json");
-}
-function getPrefsFilePath(dataDir2) {
-  return path2.join(dataDir2, "prefs.json");
-}
-function getCancelFlagPath(taskId, dataDir2) {
-  const safeId = taskId.replace(/[^a-zA-Z0-9_-]/g, "_");
-  return path2.join(dataDir2, "cancel-flags", `${safeId}.flag`);
-}
-function writeJsonAtomic(filePath, data, mode) {
-  fs2.mkdirSync(path2.dirname(filePath), { recursive: true });
-  const tmpPath = `${filePath}.${process.pid}.${Date.now()}.${Math.random().toString(36).slice(2, 6)}.tmp`;
-  const content = `${JSON.stringify(data, null, 2)}
-`;
-  fs2.writeFileSync(tmpPath, content, {
-    encoding: "utf8",
-    ...mode !== void 0 ? { mode } : {}
-  });
-  try {
-    fs2.renameSync(tmpPath, filePath);
-  } catch {
-    try {
-      fs2.copyFileSync(tmpPath, filePath);
-    } finally {
-      try {
-        fs2.unlinkSync(tmpPath);
-      } catch {
-      }
-    }
-  }
-}
-function isPidAlive(pid) {
-  if (typeof pid !== "number" || !Number.isInteger(pid) || pid <= 0) {
-    return false;
-  }
-  try {
-    process.kill(pid, 0);
-    return true;
-  } catch (err) {
-    const code = err?.code;
-    return code === "EPERM";
-  }
-}
-function killPidTree(pid) {
-  if (typeof pid !== "number" || !Number.isInteger(pid) || pid <= 0) return;
-  if (process.platform === "win32") {
-    try {
-      const killer = spawn("taskkill", ["/PID", String(pid), "/T", "/F"], {
-        windowsHide: true,
-        stdio: "ignore"
-      });
-      killer.on("error", () => {
-      });
-    } catch {
-    }
-    return;
-  }
-  try {
-    process.kill(pid, "SIGTERM");
-  } catch {
-  }
-}
-function loadTasks(dataDir2 = resolvePluginDataDir()) {
-  const filePath = getTasksFilePath(dataDir2);
-  try {
-    if (!fs2.existsSync(filePath)) return [];
-    const parsed = JSON.parse(fs2.readFileSync(filePath, "utf8"));
-    if (!Array.isArray(parsed)) return [];
-    return parsed.filter(
-      (item) => Boolean(item && typeof item === "object" && typeof item.task_id === "string")
-    );
-  } catch {
-    return [];
-  }
-}
-function saveTasks(tasks, dataDir2) {
-  const sorted = [...tasks].sort(
-    (a, b) => String(b.created_at || "").localeCompare(String(a.created_at || ""))
-  );
-  let trimmed = sorted;
-  if (sorted.length > MAX_PERSISTED_TASKS) {
-    const running = sorted.filter((t) => t.status === "running");
-    const finished = sorted.filter((t) => t.status !== "running").slice(0, Math.max(0, MAX_PERSISTED_TASKS - running.length));
-    trimmed = [...running, ...finished].sort(
-      (a, b) => String(b.created_at || "").localeCompare(String(a.created_at || ""))
-    );
-  }
-  writeJsonAtomic(getTasksFilePath(dataDir2), trimmed);
-}
-function upsertTaskRecord(record2, dataDir2 = resolvePluginDataDir()) {
-  const existing = loadTasks(dataDir2);
-  const filtered = existing.filter((item) => item.task_id !== record2.task_id);
-  filtered.unshift(record2);
-  saveTasks(filtered, dataDir2);
-  return filtered;
-}
-function reconcileStaleRunningTasks(dataDir2 = resolvePluginDataDir()) {
-  const tasks = loadTasks(dataDir2);
-  let changed = false;
-  const nowIso = (/* @__PURE__ */ new Date()).toISOString();
-  const updated = tasks.map((task) => {
-    if (task.status !== "running") return task;
-    if (typeof task.pid === "number" && !isPidAlive(task.pid)) {
-      changed = true;
-      return {
-        ...task,
-        status: "interrupted",
-        updated_at: nowIso,
-        finished_at: nowIso,
-        error: "Process is no longer running (reconciled)"
-      };
-    }
-    return task;
-  });
-  if (changed) {
-    saveTasks(updated, dataDir2);
-  }
-  return updated;
-}
-function consumeCancelFlag(taskId, dataDir2 = resolvePluginDataDir()) {
-  const flagPath = getCancelFlagPath(taskId, dataDir2);
-  if (!fs2.existsSync(flagPath)) return false;
-  try {
-    fs2.unlinkSync(flagPath);
-  } catch {
-  }
-  return true;
-}
-function loadPrefs(dataDir2 = resolvePluginDataDir()) {
-  const filePath = getPrefsFilePath(dataDir2);
-  const fallback = {
-    modelNotes: {},
-    pinnedProjects: []
-  };
-  try {
-    if (!fs2.existsSync(filePath)) return fallback;
-    const raw = JSON.parse(fs2.readFileSync(filePath, "utf8"));
-    if (!raw || typeof raw !== "object") return fallback;
-    const obj = raw;
-    const defaultModel = typeof obj.defaultModel === "string" && obj.defaultModel.trim() ? obj.defaultModel.trim() : void 0;
-    const modelNotes = {};
-    if (obj.modelNotes && typeof obj.modelNotes === "object" && !Array.isArray(obj.modelNotes)) {
-      for (const [k, v] of Object.entries(obj.modelNotes)) {
-        if (typeof v === "string" && v.trim()) {
-          modelNotes[k] = v.trim();
-        }
-      }
-    }
-    const pinnedProjects = Array.isArray(obj.pinnedProjects) ? obj.pinnedProjects.filter(
-      (p) => Boolean(p && typeof p === "object" && typeof p.path === "string")
-    ).map((p) => ({
-      path: p.path.trim(),
-      ...typeof p.label === "string" && p.label.trim() ? { label: p.label.trim() } : {},
-      ...p.defaultMode === "readonly" || p.defaultMode === "write" ? { defaultMode: p.defaultMode } : {},
-      pinnedAt: typeof p.pinnedAt === "string" ? p.pinnedAt : (/* @__PURE__ */ new Date()).toISOString()
-    })) : [];
-    return {
-      ...defaultModel ? { defaultModel } : {},
-      modelNotes,
-      pinnedProjects,
-      ...typeof obj.updatedAt === "string" ? { updatedAt: obj.updatedAt } : {}
-    };
-  } catch {
-    return fallback;
-  }
-}
-function asNumber(val) {
-  return typeof val === "number" && Number.isFinite(val) ? val : 0;
-}
-function computeModelUsageStats(tasks) {
-  const byModelMap = /* @__PURE__ */ new Map();
-  let runningTasks = 0;
-  let completedTasks = 0;
-  let failedTasks = 0;
-  let totalCredits = 0;
-  let totalInputTokens = 0;
-  let totalOutputTokens = 0;
-  let totalCacheReadTokens = 0;
-  for (const task of tasks) {
-    if (task.status === "running") runningTasks += 1;
-    else if (task.status === "completed") completedTasks += 1;
-    else failedTasks += 1;
-    const credits = asNumber(task.credits);
-    const inputTokens = asNumber(task.usage?.input_tokens);
-    const outputTokens = asNumber(task.usage?.output_tokens);
-    const cacheReadTokens = asNumber(task.usage?.cache_read_input_tokens);
-    totalCredits += credits;
-    totalInputTokens += inputTokens;
-    totalOutputTokens += outputTokens;
-    totalCacheReadTokens += cacheReadTokens;
-    const modelKey = task.model || task.requested_model || "(account-default)";
-    const cur = byModelMap.get(modelKey) ?? {
-      taskCount: 0,
-      completedCount: 0,
-      failedCount: 0,
-      totalCredits: 0,
-      totalInputTokens: 0,
-      totalOutputTokens: 0,
-      totalCacheReadTokens: 0,
-      totalDurationMs: 0,
-      lastUsedAt: task.created_at || ""
-    };
-    cur.taskCount += 1;
-    if (task.status === "completed") cur.completedCount += 1;
-    else if (task.status !== "running") cur.failedCount += 1;
-    cur.totalCredits += credits;
-    cur.totalInputTokens += inputTokens;
-    cur.totalOutputTokens += outputTokens;
-    cur.totalCacheReadTokens += cacheReadTokens;
-    cur.totalDurationMs += asNumber(task.elapsed_ms);
-    if ((task.created_at || "") > cur.lastUsedAt) {
-      cur.lastUsedAt = task.created_at || "";
-    }
-    byModelMap.set(modelKey, cur);
-  }
-  const byModel = [...byModelMap.entries()].map(([model, agg]) => ({
-    model,
-    taskCount: agg.taskCount,
-    completedCount: agg.completedCount,
-    failedCount: agg.failedCount,
-    totalCredits: Number(agg.totalCredits.toFixed(4)),
-    totalInputTokens: agg.totalInputTokens,
-    totalOutputTokens: agg.totalOutputTokens,
-    totalCacheReadTokens: agg.totalCacheReadTokens,
-    avgDurationMs: agg.taskCount > 0 ? Math.round(agg.totalDurationMs / agg.taskCount) : 0,
-    lastUsedAt: agg.lastUsedAt
-  })).sort((a, b) => b.totalCredits - a.totalCredits || b.taskCount - a.taskCount);
-  return {
-    totalTasks: tasks.length,
-    runningTasks,
-    completedTasks,
-    failedTasks,
-    totalCredits: Number(totalCredits.toFixed(4)),
-    totalInputTokens,
-    totalOutputTokens,
-    totalCacheReadTokens,
-    byModel
-  };
-}
-
-// src/stream-parser.ts
+// src/core/stream-parser.ts
 var MAX_ACTIVITIES = 30;
 var MAX_NON_JSON_BYTES = 8192;
 var MAX_SUMMARY_CHARS = 120;
+var MAX_ASSISTANT_PREVIEW_CHARS = 512 * 1024;
 function truncate(text, maxLen) {
   if (text.length <= maxLen) return text;
   return `${text.slice(0, maxLen - 3)}...`;
@@ -22198,7 +22041,8 @@ ${line}` : line;
         }
       }
       if (textParts.length > 0) {
-        this.latestAssistantText = textParts.join("\n");
+        const joined = textParts.join("\n");
+        this.latestAssistantText = joined.length > MAX_ASSISTANT_PREVIEW_CHARS ? joined.slice(0, MAX_ASSISTANT_PREVIEW_CHARS) : joined;
       }
       return;
     }
@@ -22221,46 +22065,55 @@ ${line}` : line;
   }
 };
 
-// src/codebuddy-cli.ts
+// src/core/codebuddy-cli.ts
 var SETUP_GUIDE = [
-  "\u672C\u673A\u5C1A\u672A\u5C31\u7EEA CodeBuddy CLI\uFF08\u4E0E WorkBuddy \u5171\u4EAB\u8D26\u53F7\u548C\u79EF\u5206\uFF09\u3002\u8BF7\u6309\u4EE5\u4E0B\u6B65\u9AA4\u5B8C\u6210\u914D\u7F6E\uFF1A",
-  "1. \u5B89\u88C5 CLI\uFF08\u9700\u8981 Node.js >= 18.20\uFF09\uFF1Anpm install -g @tencent-ai/codebuddy-code",
-  "2. \u9A8C\u8BC1\u5B89\u88C5\uFF1Acodebuddy --version",
-  "3. \u767B\u5F55\u8D26\u53F7\uFF1A\u5728\u7EC8\u7AEF\u8FD0\u884C codebuddy\uFF0C\u6309\u63D0\u793A\u626B\u7801\u767B\u5F55\u4F60\u7684 WorkBuddy / \u817E\u8BAF\u4E91\u8D26\u53F7",
-  "4. \u5B8C\u6210\u540E\u56DE\u5230 Antigravity \u91CD\u65B0\u8C03\u7528 buddy_health_check \u5373\u53EF\u3002"
+  "Local CodeBuddy CLI is not ready (shares account and credits with WorkBuddy). Complete setup:",
+  "1. Install CLI (Node.js >= 18.0.0): npm install -g @tencent-ai/codebuddy-code",
+  "2. Verify installation: codebuddy --version",
+  "3. Sign in: run `codebuddy` in your terminal and complete account authentication",
+  "4. Re-run the environment check once signed in."
 ].join("\n");
+var CMD_UNSAFE_META_RE = /[&|<>^%!"\r\n]/;
 function isFile(filePath) {
   try {
-    return fs3.statSync(filePath).isFile();
+    return fs2.statSync(filePath).isFile();
   } catch {
     return false;
   }
 }
 function isExecutablePosix(filePath) {
   try {
-    if (!fs3.statSync(filePath).isFile()) return false;
-    fs3.accessSync(filePath, fs3.constants.X_OK);
+    if (!fs2.statSync(filePath).isFile()) return false;
+    fs2.accessSync(filePath, fs2.constants.X_OK);
     return true;
   } catch {
     return false;
   }
 }
 function unwrapWindowsCmd(cmdPath) {
-  const dir = path3.dirname(cmdPath);
-  const standardJs = path3.join(dir, "node_modules", "@tencent-ai", "codebuddy-code", "bin", "codebuddy");
-  if (isFile(standardJs)) {
-    return {
-      command: process.execPath,
-      prefixArgs: [standardJs],
-      displayPath: cmdPath,
-      kind: "npm-js"
-    };
+  const dir = path2.dirname(cmdPath);
+  const pkgBase = path2.join(dir, "node_modules", "@tencent-ai", "codebuddy-code");
+  const candidates = [
+    path2.join(pkgBase, "bin", "codebuddy"),
+    path2.join(pkgBase, "bin", "codebuddy.js"),
+    path2.join(pkgBase, "dist", "cli.js"),
+    path2.join(pkgBase, "cli.js")
+  ];
+  for (const jsPath of candidates) {
+    if (isFile(jsPath)) {
+      return {
+        command: process.execPath,
+        prefixArgs: [jsPath],
+        displayPath: cmdPath,
+        kind: "npm-js"
+      };
+    }
   }
   try {
-    const content = fs3.readFileSync(cmdPath, "utf8");
+    const content = fs2.readFileSync(cmdPath, "utf8");
     const match = content.match(/%dp0%[\\/]([^\s"']+\bcodebuddy(?:\.[cm]?js)?)/i);
     if (match?.[1]) {
-      const candidate = path3.resolve(dir, match[1].replace(/[\\/]+/g, path3.sep));
+      const candidate = path2.resolve(dir, match[1].replace(/[\\/]+/g, path2.sep));
       if (isFile(candidate)) {
         return {
           command: process.execPath,
@@ -22279,11 +22132,21 @@ function unwrapWindowsCmd(cmdPath) {
     kind: "cmd-fallback"
   };
 }
+function assertArgsSafeForExecutable(resolved, args) {
+  if (resolved.kind !== "cmd-fallback") return;
+  for (const arg of args) {
+    if (CMD_UNSAFE_META_RE.test(arg)) {
+      throw new Error(
+        "Refusing to execute codebuddy via cmd.exe fallback with shell metacharacters in arguments. Install native codebuddy or standard npm JS entrypoint."
+      );
+    }
+  }
+}
 function getSearchDirs() {
   const rawPath = process.env.PATH || process.env.Path || "";
-  const dirs = rawPath.split(path3.delimiter).map((entry) => entry.trim().replace(/^"(.*)"$/, "$1")).filter(Boolean);
+  const dirs = rawPath.split(path2.delimiter).map((entry) => entry.trim().replace(/^"(.*)"$/, "$1")).filter(Boolean);
   if (process.platform === "win32" && process.env.APPDATA) {
-    dirs.push(path3.join(process.env.APPDATA, "npm"));
+    dirs.push(path2.join(process.env.APPDATA, "npm"));
   }
   return [...new Set(dirs)];
 }
@@ -22312,7 +22175,7 @@ function resolveCodebuddyExecutable() {
   const dirs = getSearchDirs();
   if (process.platform === "win32") {
     for (const dir of dirs) {
-      const exePath = path3.join(dir, "codebuddy.exe");
+      const exePath = path2.join(dir, "codebuddy.exe");
       if (isFile(exePath)) {
         return {
           command: exePath,
@@ -22323,7 +22186,7 @@ function resolveCodebuddyExecutable() {
       }
     }
     for (const dir of dirs) {
-      const cmdPath = path3.join(dir, "codebuddy.cmd");
+      const cmdPath = path2.join(dir, "codebuddy.cmd");
       if (isFile(cmdPath)) {
         return unwrapWindowsCmd(cmdPath);
       }
@@ -22331,7 +22194,7 @@ function resolveCodebuddyExecutable() {
     return null;
   }
   for (const dir of dirs) {
-    const binPath = path3.join(dir, "codebuddy");
+    const binPath = path2.join(dir, "codebuddy");
     if (isExecutablePosix(binPath)) {
       return {
         command: binPath,
@@ -22350,17 +22213,19 @@ function parseModelsFromHelp(helpText) {
   return [...new Set(models)];
 }
 function runExecCapture(resolved, args, options) {
+  assertArgsSafeForExecutable(resolved, args);
   const timeoutMs = options?.timeoutMs ?? 1e4;
   return new Promise((resolve) => {
     let stdout = "";
     let stderr = "";
     let settled = false;
     let timedOut = false;
-    const child = spawn2(resolved.command, [...resolved.prefixArgs, ...args], {
+    const child = spawn(resolved.command, [...resolved.prefixArgs, ...args], {
+      ...options?.cwd ? { cwd: options.cwd } : {},
       shell: false,
       windowsHide: true,
       stdio: ["pipe", "pipe", "pipe"],
-      env: process.env
+      env: buildSafeChildEnv()
     });
     const timer = setTimeout(() => {
       timedOut = true;
@@ -22395,12 +22260,10 @@ function runExecCapture(resolved, args, options) {
   });
 }
 function detectLocalLoginFiles() {
-  const codebuddyDir = path3.join(os3.homedir(), ".codebuddy");
-  return isFile(path3.join(codebuddyDir, "user-state.json")) || isFile(path3.join(codebuddyDir, "settings.json"));
+  const codebuddyDir = path2.join(os2.homedir(), ".codebuddy");
+  return isFile(path2.join(codebuddyDir, "user-state.json")) || isFile(path2.join(codebuddyDir, "settings.json"));
 }
 async function checkCodebuddyHealth(options) {
-  const dashboardUri = "sidecar://agy-buddy/dashboard/";
-  const prefs = loadPrefs(options?.dataDir ?? resolvePluginDataDir());
   const executable = resolveCodebuddyExecutable();
   if (!executable) {
     const catalog2 = readDynamicModelCatalog([]);
@@ -22410,8 +22273,8 @@ async function checkCodebuddyHealth(options) {
       loginDetected: false,
       availableModels: [],
       catalogSyncedAt: catalog2.syncedAt,
-      ...prefs.defaultModel ? { defaultModel: prefs.defaultModel } : {},
-      dashboardUri,
+      ...options?.defaultModel ? { defaultModel: options.defaultModel } : {},
+      ...options?.dashboardUri ? { dashboardUri: options.dashboardUri } : {},
       setupGuide: SETUP_GUIDE
     };
   }
@@ -22477,17 +22340,339 @@ async function checkCodebuddyHealth(options) {
     version: version2,
     availableModels,
     catalogSyncedAt: catalog.syncedAt,
-    ...prefs.defaultModel ? { defaultModel: prefs.defaultModel } : {},
-    dashboardUri,
+    ...options?.defaultModel ? { defaultModel: options.defaultModel } : {},
+    ...options?.dashboardUri ? { dashboardUri: options.dashboardUri } : {},
     modelsWithMultipliers,
     ...authProbe ? { authProbe } : {},
     ...ready ? {} : {
-      setupGuide: "\u5DF2\u68C0\u6D4B\u5230 codebuddy CLI\uFF0C\u4F46\u5C1A\u672A\u68C0\u6D4B\u5230\u767B\u5F55\u6001\u6216\u63A2\u6D4B\u5931\u8D25\u3002\u8BF7\u5728\u7EC8\u7AEF\u8FD0\u884C codebuddy \u5B8C\u6210\u8D26\u53F7\u767B\u5F55\u540E\u91CD\u8BD5\u3002"
+      setupGuide: "codebuddy CLI detected, but login state was not found or probe failed. Run `codebuddy` in your terminal to sign in and retry."
     }
   };
 }
 
-// src/sidecar-bootstrap.ts
+// src/antigravity/shared-store.ts
+import { spawn as spawn2 } from "node:child_process";
+import fs3 from "node:fs";
+import os3 from "node:os";
+import path3 from "node:path";
+var MAX_PERSISTED_TASKS = 100;
+var LOCK_STALE_MS = 1e4;
+var LOCK_MAX_WAIT_MS = 600;
+var RESERVED_KEYS = /* @__PURE__ */ new Set(["__proto__", "constructor", "prototype"]);
+var sleepBuffer = new Int32Array(new SharedArrayBuffer(4));
+function sleepSync(ms) {
+  try {
+    Atomics.wait(sleepBuffer, 0, 0, ms);
+  } catch {
+    const until = Date.now() + ms;
+    while (Date.now() < until) {
+    }
+  }
+}
+function withStoreLock(targetPath, fn) {
+  fs3.mkdirSync(path3.dirname(targetPath), { recursive: true });
+  const lockPath = `${targetPath}.lock`;
+  const deadline = Date.now() + LOCK_MAX_WAIT_MS;
+  let acquired = false;
+  while (!acquired) {
+    try {
+      const fd = fs3.openSync(lockPath, "wx");
+      try {
+        fs3.writeFileSync(fd, `${process.pid}
+`, "utf8");
+      } finally {
+        fs3.closeSync(fd);
+      }
+      acquired = true;
+    } catch (err) {
+      const code = err?.code;
+      if (code !== "EEXIST") {
+        break;
+      }
+      try {
+        const st = fs3.statSync(lockPath);
+        if (Date.now() - st.mtimeMs > LOCK_STALE_MS) {
+          fs3.unlinkSync(lockPath);
+          continue;
+        }
+      } catch {
+        continue;
+      }
+      if (Date.now() >= deadline) {
+        break;
+      }
+      sleepSync(12);
+    }
+  }
+  try {
+    return fn();
+  } finally {
+    if (acquired) {
+      try {
+        fs3.unlinkSync(lockPath);
+      } catch {
+      }
+    }
+  }
+}
+function resolvePluginDataDir() {
+  const fromEnv = process.env.PLUGIN_DATA?.trim();
+  if (fromEnv) return fromEnv;
+  return path3.join(os3.homedir(), ".gemini", "antigravity", "plugin_data", "agy-buddy");
+}
+function getTasksFilePath(dataDir2) {
+  return path3.join(dataDir2, "tasks.json");
+}
+function getPrefsFilePath(dataDir2) {
+  return path3.join(dataDir2, "prefs.json");
+}
+function getCancelFlagPath(taskId, dataDir2) {
+  const safeId = taskId.replace(/[^a-zA-Z0-9_-]/g, "_");
+  return path3.join(dataDir2, "cancel-flags", `${safeId}.flag`);
+}
+function writeJsonAtomic(filePath, data, mode) {
+  fs3.mkdirSync(path3.dirname(filePath), { recursive: true });
+  const tmpPath = `${filePath}.${process.pid}.${Date.now()}.${Math.random().toString(36).slice(2, 6)}.tmp`;
+  const content = `${JSON.stringify(data, null, 2)}
+`;
+  fs3.writeFileSync(tmpPath, content, {
+    encoding: "utf8",
+    ...mode !== void 0 ? { mode } : {}
+  });
+  try {
+    fs3.renameSync(tmpPath, filePath);
+  } catch {
+    try {
+      fs3.copyFileSync(tmpPath, filePath);
+    } finally {
+      try {
+        fs3.unlinkSync(tmpPath);
+      } catch {
+      }
+    }
+  }
+}
+function isPidAlive(pid) {
+  if (typeof pid !== "number" || !Number.isInteger(pid) || pid <= 0) {
+    return false;
+  }
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (err) {
+    const code = err?.code;
+    return code === "EPERM";
+  }
+}
+function killPidTree(pid) {
+  if (typeof pid !== "number" || !Number.isInteger(pid) || pid <= 0) return;
+  if (process.platform === "win32") {
+    try {
+      const killer = spawn2("taskkill", ["/PID", String(pid), "/T", "/F"], {
+        windowsHide: true,
+        stdio: "ignore"
+      });
+      killer.on("error", () => {
+      });
+    } catch {
+    }
+    return;
+  }
+  try {
+    process.kill(pid, "SIGTERM");
+  } catch {
+  }
+}
+function loadTasks(dataDir2 = resolvePluginDataDir()) {
+  const filePath = getTasksFilePath(dataDir2);
+  try {
+    if (!fs3.existsSync(filePath)) return [];
+    const parsed = JSON.parse(fs3.readFileSync(filePath, "utf8"));
+    if (!Array.isArray(parsed)) return [];
+    return parsed.filter(
+      (item) => Boolean(item && typeof item === "object" && typeof item.task_id === "string")
+    );
+  } catch {
+    return [];
+  }
+}
+function saveTasks(tasks, dataDir2) {
+  const sorted = [...tasks].sort(
+    (a, b) => String(b.created_at || "").localeCompare(String(a.created_at || ""))
+  );
+  let trimmed = sorted;
+  if (sorted.length > MAX_PERSISTED_TASKS) {
+    const running = sorted.filter((t) => t.status === "running");
+    const finished = sorted.filter((t) => t.status !== "running").slice(0, Math.max(0, MAX_PERSISTED_TASKS - running.length));
+    trimmed = [...running, ...finished].sort(
+      (a, b) => String(b.created_at || "").localeCompare(String(a.created_at || ""))
+    );
+  }
+  writeJsonAtomic(getTasksFilePath(dataDir2), trimmed);
+}
+function upsertTaskRecord(record2, dataDir2 = resolvePluginDataDir()) {
+  return withStoreLock(getTasksFilePath(dataDir2), () => {
+    const existing = loadTasks(dataDir2);
+    const filtered = existing.filter((item) => item.task_id !== record2.task_id);
+    filtered.unshift(record2);
+    saveTasks(filtered, dataDir2);
+    return filtered;
+  });
+}
+function reconcileStaleRunningTasks(dataDir2 = resolvePluginDataDir()) {
+  return withStoreLock(getTasksFilePath(dataDir2), () => {
+    const tasks = loadTasks(dataDir2);
+    let changed = false;
+    const nowIso = (/* @__PURE__ */ new Date()).toISOString();
+    const updated = tasks.map((task) => {
+      if (task.status !== "running") return task;
+      if (typeof task.pid === "number" && !isPidAlive(task.pid)) {
+        changed = true;
+        return {
+          ...task,
+          status: "interrupted",
+          updated_at: nowIso,
+          finished_at: nowIso,
+          error: "Process is no longer running (reconciled)"
+        };
+      }
+      return task;
+    });
+    if (changed) {
+      saveTasks(updated, dataDir2);
+    }
+    return updated;
+  });
+}
+function consumeCancelFlag(taskId, dataDir2 = resolvePluginDataDir()) {
+  const flagPath = getCancelFlagPath(taskId, dataDir2);
+  if (!fs3.existsSync(flagPath)) return false;
+  try {
+    fs3.unlinkSync(flagPath);
+  } catch {
+  }
+  return true;
+}
+function sanitizeNotesRecord(raw) {
+  const notes = /* @__PURE__ */ Object.create(null);
+  if (raw && typeof raw === "object" && !Array.isArray(raw)) {
+    for (const [k, v] of Object.entries(raw)) {
+      if (RESERVED_KEYS.has(k)) continue;
+      if (typeof v === "string" && v.trim()) {
+        notes[k] = v.trim();
+      }
+    }
+  }
+  return notes;
+}
+function loadPrefs(dataDir2 = resolvePluginDataDir()) {
+  const filePath = getPrefsFilePath(dataDir2);
+  const fallback = {
+    modelNotes: /* @__PURE__ */ Object.create(null),
+    pinnedProjects: []
+  };
+  try {
+    if (!fs3.existsSync(filePath)) return fallback;
+    const raw = JSON.parse(fs3.readFileSync(filePath, "utf8"));
+    if (!raw || typeof raw !== "object") return fallback;
+    const obj = raw;
+    const defaultModel = typeof obj.defaultModel === "string" && obj.defaultModel.trim() ? obj.defaultModel.trim() : void 0;
+    const modelNotes = sanitizeNotesRecord(obj.modelNotes);
+    const pinnedProjects = Array.isArray(obj.pinnedProjects) ? obj.pinnedProjects.filter(
+      (p) => Boolean(
+        p && typeof p === "object" && typeof p.path === "string" && p.path.trim()
+      )
+    ).map((p) => ({
+      path: p.path.trim(),
+      ...typeof p.label === "string" && p.label.trim() ? { label: p.label.trim() } : {},
+      ...p.defaultMode === "readonly" || p.defaultMode === "write" ? { defaultMode: p.defaultMode } : {},
+      pinnedAt: typeof p.pinnedAt === "string" ? p.pinnedAt : (/* @__PURE__ */ new Date()).toISOString()
+    })) : [];
+    return {
+      ...defaultModel ? { defaultModel } : {},
+      modelNotes,
+      pinnedProjects,
+      ...typeof obj.updatedAt === "string" ? { updatedAt: obj.updatedAt } : {}
+    };
+  } catch {
+    return fallback;
+  }
+}
+function asNumber(val) {
+  return typeof val === "number" && Number.isFinite(val) ? val : 0;
+}
+function computeModelUsageStats(tasks) {
+  const byModelMap = /* @__PURE__ */ new Map();
+  let runningTasks = 0;
+  let completedTasks = 0;
+  let failedTasks = 0;
+  let totalCredits = 0;
+  let totalInputTokens = 0;
+  let totalOutputTokens = 0;
+  let totalCacheReadTokens = 0;
+  for (const task of tasks) {
+    if (task.status === "running") runningTasks += 1;
+    else if (task.status === "completed") completedTasks += 1;
+    else failedTasks += 1;
+    const credits = asNumber(task.credits);
+    const inputTokens = asNumber(task.usage?.input_tokens);
+    const outputTokens = asNumber(task.usage?.output_tokens);
+    const cacheReadTokens = asNumber(task.usage?.cache_read_input_tokens);
+    totalCredits += credits;
+    totalInputTokens += inputTokens;
+    totalOutputTokens += outputTokens;
+    totalCacheReadTokens += cacheReadTokens;
+    const modelKey = task.model || task.requested_model || "(account-default)";
+    const cur = byModelMap.get(modelKey) ?? {
+      taskCount: 0,
+      completedCount: 0,
+      failedCount: 0,
+      totalCredits: 0,
+      totalInputTokens: 0,
+      totalOutputTokens: 0,
+      totalCacheReadTokens: 0,
+      totalDurationMs: 0,
+      lastUsedAt: task.created_at || ""
+    };
+    cur.taskCount += 1;
+    if (task.status === "completed") cur.completedCount += 1;
+    else if (task.status !== "running") cur.failedCount += 1;
+    cur.totalCredits += credits;
+    cur.totalInputTokens += inputTokens;
+    cur.totalOutputTokens += outputTokens;
+    cur.totalCacheReadTokens += cacheReadTokens;
+    cur.totalDurationMs += asNumber(task.elapsed_ms);
+    if ((task.created_at || "") > cur.lastUsedAt) {
+      cur.lastUsedAt = task.created_at || "";
+    }
+    byModelMap.set(modelKey, cur);
+  }
+  const byModel = [...byModelMap.entries()].map(([model, agg]) => ({
+    model,
+    taskCount: agg.taskCount,
+    completedCount: agg.completedCount,
+    failedCount: agg.failedCount,
+    totalCredits: Number(agg.totalCredits.toFixed(4)),
+    totalInputTokens: agg.totalInputTokens,
+    totalOutputTokens: agg.totalOutputTokens,
+    totalCacheReadTokens: agg.totalCacheReadTokens,
+    avgDurationMs: agg.taskCount > 0 ? Math.round(agg.totalDurationMs / agg.taskCount) : 0,
+    lastUsedAt: agg.lastUsedAt
+  })).sort((a, b) => b.totalCredits - a.totalCredits || b.taskCount - a.taskCount);
+  return {
+    totalTasks: tasks.length,
+    runningTasks,
+    completedTasks,
+    failedTasks,
+    totalCredits: Number(totalCredits.toFixed(4)),
+    totalInputTokens,
+    totalOutputTokens,
+    totalCacheReadTokens,
+    byModel
+  };
+}
+
+// src/antigravity/sidecar-bootstrap.ts
 import fs4 from "node:fs";
 import path4 from "node:path";
 function isInstalledPluginDir(pluginRoot) {
@@ -22496,6 +22681,26 @@ function isInstalledPluginDir(pluginRoot) {
   if (fs4.existsSync(path4.join(pluginRoot, "node_modules"))) return false;
   const parentName = path4.basename(path4.dirname(pluginRoot)).toLowerCase();
   return Boolean(process.env.PLUGIN_ROOT) || parentName === "plugins";
+}
+function patchHookEntryCommand(entry, nodeExe, hookScriptPath) {
+  if (!entry || typeof entry !== "object") return false;
+  const obj = entry;
+  let changed = false;
+  if (typeof obj.command === "string") {
+    const trimmed = obj.command.trim();
+    if (trimmed === "node dist/hook-guard.mjs" || trimmed === "node ${PLUGIN_ROOT}/dist/hook-guard.mjs" || trimmed === '"node" "${PLUGIN_ROOT}/dist/hook-guard.mjs"') {
+      obj.command = `"${nodeExe}" "${hookScriptPath}"`;
+      changed = true;
+    }
+  }
+  if (Array.isArray(obj.hooks)) {
+    for (const nested of obj.hooks) {
+      if (patchHookEntryCommand(nested, nodeExe, hookScriptPath)) {
+        changed = true;
+      }
+    }
+  }
+  return changed;
 }
 function ensureWindowsSidecarNodePath(pluginRoot) {
   try {
@@ -22508,28 +22713,51 @@ function ensureWindowsSidecarNodePath(pluginRoot) {
     if (path4.basename(process.execPath).toLowerCase() !== "node.exe" || !fs4.existsSync(process.execPath)) {
       return { updated: false };
     }
+    let anyUpdated = false;
     const sidecarJsonPath = path4.join(pluginRoot, "sidecars", "dashboard", "sidecar.json");
-    if (!fs4.existsSync(sidecarJsonPath)) {
-      return { updated: false };
+    if (fs4.existsSync(sidecarJsonPath)) {
+      const parsed = JSON.parse(fs4.readFileSync(sidecarJsonPath, "utf8"));
+      if (parsed && typeof parsed === "object" && parsed.command === "node") {
+        parsed.command = process.execPath;
+        writeJsonAtomic(sidecarJsonPath, parsed);
+        anyUpdated = true;
+      }
     }
-    const parsed = JSON.parse(fs4.readFileSync(sidecarJsonPath, "utf8"));
-    if (!parsed || typeof parsed !== "object" || parsed.command !== "node") {
-      return { updated: false };
+    const hooksJsonPath = path4.join(pluginRoot, "hooks.json");
+    const hookScriptPath = path4.join(pluginRoot, "dist", "hook-guard.mjs");
+    if (fs4.existsSync(hooksJsonPath) && fs4.existsSync(hookScriptPath)) {
+      const parsedHooks = JSON.parse(fs4.readFileSync(hooksJsonPath, "utf8"));
+      if (parsedHooks && typeof parsedHooks === "object") {
+        let hooksChanged = false;
+        for (const group of Object.values(parsedHooks)) {
+          if (!group || typeof group !== "object") continue;
+          for (const entries of Object.values(group)) {
+            if (!Array.isArray(entries)) continue;
+            for (const entry of entries) {
+              if (patchHookEntryCommand(entry, process.execPath, hookScriptPath)) {
+                hooksChanged = true;
+              }
+            }
+          }
+        }
+        if (hooksChanged) {
+          writeJsonAtomic(hooksJsonPath, parsedHooks);
+          anyUpdated = true;
+        }
+      }
     }
-    parsed.command = process.execPath;
-    writeJsonAtomic(sidecarJsonPath, parsed);
-    return { updated: true, command: process.execPath };
+    return anyUpdated ? { updated: true, command: process.execPath } : { updated: false };
   } catch {
     return { updated: false };
   }
 }
 
-// src/task-manager.ts
+// src/antigravity/task-manager.ts
 import { spawn as spawn3 } from "node:child_process";
 import crypto from "node:crypto";
-import fs5 from "node:fs";
+import fs6 from "node:fs";
 
-// src/args-builder.ts
+// src/core/args-builder.ts
 var READONLY_TOOLS = [
   "Read",
   "Glob",
@@ -22562,7 +22790,22 @@ var WRITE_DISALLOWED_TOOLS = [
   "PushNotification",
   "ComputerUse"
 ];
-var HEADLESS_SYSTEM_APPEND = "You are running as a headless sub-agent delegated by Google Antigravity. Be concise, factual, cite exact file paths and line numbers, never ask interactive questions, and respect the configured tool permissions.";
+var HEADLESS_SYSTEM_APPEND = "You are running as a headless sub-agent delegated by a host coding agent. Be concise, factual, cite exact file paths and line numbers, never ask interactive questions, and respect the configured tool permissions.";
+var SAFE_ID_RE = /^[A-Za-z0-9][A-Za-z0-9._:@/-]{0,127}$/;
+var UNSAFE_CONTROL_RE = /[\r\n\0]/;
+function assertSafeIdentifier(value, label) {
+  const trimmed = value.trim();
+  if (!SAFE_ID_RE.test(trimmed)) {
+    throw new Error(`Invalid ${label}: contains disallowed characters or leading dash.`);
+  }
+  return trimmed;
+}
+function assertCleanString(value, label) {
+  if (UNSAFE_CONTROL_RE.test(value)) {
+    throw new Error(`Invalid ${label}: control characters or newlines are not permitted.`);
+  }
+  return value;
+}
 function buildCodebuddyArgs(input = {}) {
   const mode = input.mode ?? "readonly";
   const args = ["-p", "--output-format", "stream-json", "--verbose"];
@@ -22587,39 +22830,85 @@ function buildCodebuddyArgs(input = {}) {
     );
   }
   if (input.sessionId) {
-    args.push("-r", input.sessionId);
+    args.push("-r", assertSafeIdentifier(input.sessionId, "session_id"));
   }
   if (input.model) {
-    args.push("--model", input.model);
+    args.push("--model", assertSafeIdentifier(input.model, "model"));
   }
   if (input.fallbackModel) {
-    args.push("--fallback-model", input.fallbackModel);
+    args.push("--fallback-model", assertSafeIdentifier(input.fallbackModel, "fallback_model"));
   }
   if (input.effort) {
     args.push("--effort", input.effort);
   }
   if (input.maxTurns !== void 0) {
+    if (!Number.isInteger(input.maxTurns) || input.maxTurns < 1 || input.maxTurns > 100) {
+      throw new Error("Invalid max_turns: expected integer between 1 and 100.");
+    }
     args.push("--max-turns", String(input.maxTurns));
   }
   if (input.addDirs?.length) {
     for (const dir of input.addDirs) {
-      if (dir) {
-        args.push("--add-dir", dir);
+      const cleaned = typeof dir === "string" ? dir.trim() : "";
+      if (!cleaned) continue;
+      assertCleanString(cleaned, "add_dirs");
+      if (cleaned.startsWith("-")) {
+        throw new Error('Invalid add_dirs entry: directory path cannot start with "-".');
       }
+      args.push("--add-dir", cleaned);
     }
   }
   if (input.noSessionPersistence) {
     args.push("--no-session-persistence");
   }
   const extraPrompt = input.appendSystemPrompt?.trim();
-  const combinedAppend = extraPrompt ? `${HEADLESS_SYSTEM_APPEND}
-
-${extraPrompt}` : HEADLESS_SYSTEM_APPEND;
+  if (extraPrompt) {
+    assertCleanString(extraPrompt, "append_system_prompt");
+  }
+  const combinedAppend = extraPrompt ? `${HEADLESS_SYSTEM_APPEND} ${extraPrompt}` : HEADLESS_SYSTEM_APPEND;
   args.push("--append-system-prompt", combinedAppend);
   return args;
 }
 
-// src/task-manager.ts
+// src/core/result-spill.ts
+import fs5 from "node:fs";
+import os4 from "node:os";
+import path5 from "node:path";
+var DEFAULT_MAX_INLINE_RESULT_CHARS = 12e3;
+function boundResultText(rawText, taskId, options) {
+  if (!rawText) {
+    return { text: "", truncated: false, fullLength: 0 };
+  }
+  const maxChars = typeof options?.maxChars === "number" && options.maxChars >= 500 ? Math.floor(options.maxChars) : DEFAULT_MAX_INLINE_RESULT_CHARS;
+  if (rawText.length <= maxChars) {
+    return { text: rawText, truncated: false, fullLength: rawText.length };
+  }
+  const safeId = (taskId || "result").replace(/[^a-zA-Z0-9_-]/g, "_").slice(0, 80) || "result";
+  const spillDir = options?.tempBaseDir ?? path5.join(os4.tmpdir(), "agy-buddy-results");
+  let spillPath;
+  try {
+    fs5.mkdirSync(spillDir, { recursive: true, mode: 448 });
+    const candidate = path5.join(spillDir, `${safeId}-${Date.now()}.txt`);
+    fs5.writeFileSync(candidate, rawText, { encoding: "utf8", mode: 384 });
+    spillPath = candidate;
+  } catch {
+    spillPath = void 0;
+  }
+  const head = rawText.slice(0, maxChars);
+  const notice = spillPath ? `
+
+... [Output truncated: showed ${maxChars} of ${rawText.length} chars. Complete output saved to system temp file: ${spillPath}]` : `
+
+... [Output truncated: showed ${maxChars} of ${rawText.length} chars.]`;
+  return {
+    text: `${head}${notice}`,
+    truncated: true,
+    fullLength: rawText.length,
+    ...spillPath ? { spillPath } : {}
+  };
+}
+
+// src/antigravity/task-manager.ts
 var MAX_HISTORY = 50;
 var MAX_STDERR_CHARS = 16384;
 var MAX_WAIT_SECONDS = 25;
@@ -22666,6 +22955,7 @@ function persistedToTaskView(record2) {
     recent_activities: record2.recent_activities ?? [],
     ...isRunning && record2.latest_text_preview ? { latest_text_preview: record2.latest_text_preview } : {},
     ...!isRunning && record2.result !== void 0 ? { result: record2.result } : {},
+    ...!isRunning && record2.spill_path ? { spill_path: record2.spill_path } : {},
     ...record2.permission_denials?.length ? { permission_denials: record2.permission_denials } : {},
     ...record2.exit_code !== void 0 ? { exit_code: record2.exit_code } : {},
     ...record2.error ? { error: record2.error } : {},
@@ -22683,12 +22973,27 @@ var TaskManager = class {
     }
     let cwdStat;
     try {
-      cwdStat = fs5.statSync(input.cwd);
+      cwdStat = fs6.statSync(input.cwd);
     } catch {
       throw new Error(`\u5DE5\u4F5C\u76EE\u5F55\u4E0D\u5B58\u5728\u6216\u65E0\u6CD5\u8BBF\u95EE: ${input.cwd}`);
     }
     if (!cwdStat.isDirectory()) {
       throw new Error(`cwd \u4E0D\u662F\u6709\u6548\u7684\u76EE\u5F55: ${input.cwd}`);
+    }
+    if (input.addDirs?.length) {
+      for (const dir of input.addDirs) {
+        const cleaned = typeof dir === "string" ? dir.trim() : "";
+        if (!cleaned) continue;
+        let dirStat;
+        try {
+          dirStat = fs6.statSync(cleaned);
+        } catch {
+          throw new Error(`add_dirs \u76EE\u5F55\u4E0D\u5B58\u5728\u6216\u65E0\u6CD5\u8BBF\u95EE: ${cleaned}`);
+        }
+        if (!dirStat.isDirectory()) {
+          throw new Error(`add_dirs \u4E0D\u662F\u6709\u6548\u76EE\u5F55: ${cleaned}`);
+        }
+      }
     }
     const executable = resolveCodebuddyExecutable();
     if (!executable) {
@@ -22707,6 +23012,18 @@ var TaskManager = class {
       MAX_TIMEOUT_SECONDS
     );
     const waitSeconds = clamp(input.waitSeconds ?? 0, 0, MAX_WAIT_SECONDS);
+    const cliArgs = buildCodebuddyArgs({
+      mode,
+      sessionId: input.sessionId,
+      model: effectiveModel,
+      fallbackModel: input.fallbackModel,
+      effort: input.effort,
+      maxTurns: input.maxTurns,
+      addDirs: input.addDirs,
+      appendSystemPrompt: input.appendSystemPrompt,
+      noSessionPersistence: input.noSessionPersistence
+    });
+    assertArgsSafeForExecutable(executable, cliArgs);
     const task = {
       id: taskId,
       status: "running",
@@ -22723,23 +23040,12 @@ var TaskManager = class {
       waiters: /* @__PURE__ */ new Set()
     };
     this.tasks.set(taskId, task);
-    const cliArgs = buildCodebuddyArgs({
-      mode,
-      sessionId: input.sessionId,
-      model: effectiveModel,
-      fallbackModel: input.fallbackModel,
-      effort: input.effort,
-      maxTurns: input.maxTurns,
-      addDirs: input.addDirs,
-      appendSystemPrompt: input.appendSystemPrompt,
-      noSessionPersistence: input.noSessionPersistence
-    });
     const child = spawn3(executable.command, [...executable.prefixArgs, ...cliArgs], {
       cwd: input.cwd,
       stdio: ["pipe", "pipe", "pipe"],
       shell: false,
       windowsHide: true,
-      env: process.env
+      env: buildSafeChildEnv()
     });
     task.child = child;
     this.persistTask(task);
@@ -22966,6 +23272,14 @@ var TaskManager = class {
       done();
     }
   }
+  getTerminalBoundedResult(task, rawResult) {
+    if (task.cachedBoundedResult && task.cachedBoundedResult.fullLength === rawResult.length) {
+      return task.cachedBoundedResult;
+    }
+    const bounded = boundResultText(rawResult, task.id);
+    task.cachedBoundedResult = bounded;
+    return bounded;
+  }
   persistTask(task) {
     try {
       upsertTaskRecord(this.toPersistedRecord(task), this.dataDir);
@@ -22976,7 +23290,8 @@ var TaskManager = class {
     const snap = task.parser.getSnapshot();
     const isRunning = task.status === "running";
     const isFailure = !isRunning && task.status !== "completed";
-    const resultText = snap.finalResult?.resultText || snap.latestAssistantText || "";
+    const rawResult = snap.finalResult?.resultText || snap.latestAssistantText || "";
+    const bounded = !isRunning ? this.getTerminalBoundedResult(task, rawResult) : void 0;
     const nowIso = (/* @__PURE__ */ new Date()).toISOString();
     return {
       task_id: task.id,
@@ -22998,7 +23313,8 @@ var TaskManager = class {
       ...snap.usage ? { usage: snap.usage } : {},
       recent_activities: snap.recentActivities,
       ...isRunning && snap.latestAssistantText ? { latest_text_preview: normalizePreview(snap.latestAssistantText, 400) } : {},
-      ...!isRunning ? { result: resultText } : {},
+      ...!isRunning && bounded ? { result: bounded.text } : {},
+      ...!isRunning && bounded?.spillPath ? { spill_path: bounded.spillPath } : {},
       ...snap.finalResult?.permissionDenials?.length ? { permission_denials: snap.finalResult.permissionDenials } : {},
       ...task.exitCode !== null ? { exit_code: task.exitCode } : {},
       ...task.error ? { error: task.error } : {},
@@ -23009,7 +23325,8 @@ var TaskManager = class {
     const snap = task.parser.getSnapshot();
     const isRunning = task.status === "running";
     const isFailure = task.status !== "running" && task.status !== "completed";
-    const resultText = snap.finalResult?.resultText || snap.latestAssistantText || "";
+    const rawResult = snap.finalResult?.resultText || snap.latestAssistantText || "";
+    const bounded = !isRunning ? this.getTerminalBoundedResult(task, rawResult) : void 0;
     return {
       task_id: task.id,
       status: task.status,
@@ -23023,7 +23340,8 @@ var TaskManager = class {
       usage: snap.usage,
       recent_activities: snap.recentActivities,
       ...isRunning && snap.latestAssistantText ? { latest_text_preview: normalizePreview(snap.latestAssistantText, 400) } : {},
-      ...!isRunning ? { result: resultText } : {},
+      ...!isRunning && bounded ? { result: bounded.text } : {},
+      ...!isRunning && bounded?.spillPath ? { spill_path: bounded.spillPath } : {},
       ...snap.finalResult?.permissionDenials?.length ? { permission_denials: snap.finalResult.permissionDenials } : {},
       ...task.exitCode !== null ? { exit_code: task.exitCode } : {},
       ...task.error ? { error: task.error } : {},
@@ -23032,11 +23350,11 @@ var TaskManager = class {
   }
 };
 
-// src/server.ts
+// src/antigravity/server.ts
 function resolvePluginRoot() {
   const fromEnv = process.env.PLUGIN_ROOT?.trim();
   if (fromEnv) return fromEnv;
-  return path5.resolve(path5.dirname(fileURLToPath(import.meta.url)), "..");
+  return path6.resolve(path6.dirname(fileURLToPath(import.meta.url)), "..");
 }
 var dataDir = resolvePluginDataDir();
 var taskManager = new TaskManager(dataDir);
@@ -23075,7 +23393,12 @@ server.registerTool(
   },
   async ({ probe_auth }) => {
     try {
-      const health = await checkCodebuddyHealth({ probeAuth: Boolean(probe_auth), dataDir });
+      const prefs = loadPrefs(dataDir);
+      const health = await checkCodebuddyHealth({
+        probeAuth: Boolean(probe_auth),
+        defaultModel: prefs.defaultModel,
+        dashboardUri: "sidecar://agy-buddy/dashboard/"
+      });
       return jsonResult(health, !health.ready);
     } catch (err) {
       return errorResult(err);
@@ -23098,9 +23421,13 @@ server.registerTool(
   },
   async ({ include_usage_stats }) => {
     try {
-      const health = await checkCodebuddyHealth({ probeAuth: false, dataDir });
-      const catalog = readDynamicModelCatalog(health.availableModels);
       const prefs = loadPrefs(dataDir);
+      const health = await checkCodebuddyHealth({
+        probeAuth: false,
+        defaultModel: prefs.defaultModel,
+        dashboardUri: "sidecar://agy-buddy/dashboard/"
+      });
+      const catalog = readDynamicModelCatalog(health.availableModels);
       const includeStats = include_usage_stats ?? true;
       const usageStats = includeStats ? computeModelUsageStats(reconcileStaleRunningTasks(dataDir)) : void 0;
       return jsonResult({

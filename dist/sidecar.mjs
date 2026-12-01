@@ -1,23 +1,117 @@
 import { createRequire as __createRequire } from 'node:module'; const require = __createRequire(import.meta.url);
 
-// src/sidecar-server.ts
+// src/antigravity/sidecar-server.ts
 import crypto, { timingSafeEqual } from "node:crypto";
 import fs4 from "node:fs";
 import http from "node:http";
 import path4 from "node:path";
 import { fileURLToPath } from "node:url";
 
-// src/codebuddy-cli.ts
-import { spawn as spawn2 } from "node:child_process";
-import fs3 from "node:fs";
-import os3 from "node:os";
-import path3 from "node:path";
+// src/core/codebuddy-cli.ts
+import { spawn } from "node:child_process";
+import fs2 from "node:fs";
+import os2 from "node:os";
+import path2 from "node:path";
 
-// src/local-catalog.ts
+// src/core/env-filter.ts
+var EXACT_ALLOWED_ENV_KEYS = /* @__PURE__ */ new Set([
+  // Windows critical OS & shell resolution variables
+  "SYSTEMROOT",
+  "SYSTEMDRIVE",
+  "WINDIR",
+  "COMSPEC",
+  "USERPROFILE",
+  "HOMEDRIVE",
+  "HOMEPATH",
+  "APPDATA",
+  "LOCALAPPDATA",
+  "TEMP",
+  "TMP",
+  "PATH",
+  "PATHEXT",
+  "PROGRAMFILES",
+  "PROGRAMFILES(X86)",
+  "COMMONPROGRAMFILES",
+  "COMMONPROGRAMFILES(X86)",
+  "PROGRAMDATA",
+  "PUBLIC",
+  "OS",
+  "PROCESSOR_ARCHITECTURE",
+  "NUMBER_OF_PROCESSORS",
+  // POSIX runtime & locale variables
+  "HOME",
+  "USER",
+  "LOGNAME",
+  "SHELL",
+  "TMPDIR",
+  "LANG",
+  "LC_ALL",
+  "LC_CTYPE",
+  "TERM",
+  "COLORTERM",
+  "TZ",
+  "XDG_CONFIG_HOME",
+  "XDG_CACHE_HOME",
+  "XDG_DATA_HOME",
+  "XDG_RUNTIME_DIR",
+  // Network proxy & TLS certificate trust variables
+  "HTTP_PROXY",
+  "HTTPS_PROXY",
+  "ALL_PROXY",
+  "NO_PROXY",
+  "NODE_EXTRA_CA_CERTS",
+  "SSL_CERT_FILE",
+  "SSL_CERT_DIR",
+  "NODE_ENV",
+  "NODE_OPTIONS"
+]);
+var ALLOWED_ENV_PREFIXES = ["CODEBUDDY_", "WORKBUDDY_", "TENCENT_"];
+var BLOCKED_ENV_PREFIXES = [
+  "ANTIGRAVITY_",
+  "GOOGLE_",
+  "GEMINI_",
+  "GCP_",
+  "AWS_",
+  "AZURE_",
+  "OPENAI_",
+  "ANTHROPIC_",
+  "PLUGIN_"
+];
+var BLOCKED_EXACT_KEYS = /* @__PURE__ */ new Set(["GITHUB_TOKEN", "GH_TOKEN", "NPM_TOKEN"]);
+function buildSafeChildEnv(sourceEnv = process.env, extra = {}) {
+  const out = {};
+  const seenLower = /* @__PURE__ */ new Map();
+  const isWin = process.platform === "win32";
+  for (const [key, val] of Object.entries(sourceEnv)) {
+    if (typeof val !== "string") continue;
+    const upper = key.toUpperCase();
+    if (BLOCKED_EXACT_KEYS.has(upper)) continue;
+    if (BLOCKED_ENV_PREFIXES.some((prefix) => upper.startsWith(prefix))) continue;
+    const isAllowedExact = EXACT_ALLOWED_ENV_KEYS.has(upper);
+    const isAllowedPrefix = ALLOWED_ENV_PREFIXES.some((prefix) => upper.startsWith(prefix));
+    if (!isAllowedExact && !isAllowedPrefix) continue;
+    if (isWin) {
+      const lower = key.toLowerCase();
+      const prevKey = seenLower.get(lower);
+      if (prevKey) delete out[prevKey];
+      seenLower.set(lower, key);
+    }
+    out[key] = val;
+  }
+  for (const [key, val] of Object.entries(extra)) {
+    if (typeof val === "string") {
+      out[key] = val;
+    }
+  }
+  return out;
+}
+
+// src/core/local-catalog.ts
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 var MAX_INFO_FILE_BYTES = 2 * 1024 * 1024;
+var MAX_HISTORY_READ_BYTES = 2 * 1024 * 1024;
 var MEDIA_ONLY_TAGS = /* @__PURE__ */ new Set([
   "text-to-image",
   "image-to-image",
@@ -231,6 +325,25 @@ function truncatePreview(text, maxLen = 80) {
   if (compact.length <= maxLen) return compact;
   return `${compact.slice(0, maxLen - 3)}...`;
 }
+function readBoundedTailLines(filePath, maxBytes) {
+  const st = fs.statSync(filePath);
+  if (!st.isFile() || st.size === 0) return [];
+  if (st.size <= maxBytes) {
+    return fs.readFileSync(filePath, "utf8").split(/\r?\n/);
+  }
+  const fd = fs.openSync(filePath, "r");
+  try {
+    const startOffset = st.size - maxBytes;
+    const buf = Buffer.allocUnsafe(maxBytes);
+    const bytesRead = fs.readSync(fd, buf, 0, maxBytes, startOffset);
+    const text = buf.subarray(0, bytesRead).toString("utf8");
+    const firstNewline = text.indexOf("\n");
+    const trimmedText = firstNewline >= 0 ? text.slice(firstNewline + 1) : text;
+    return trimmedText.split(/\r?\n/);
+  } finally {
+    fs.closeSync(fd);
+  }
+}
 function readLocalCodebuddyProjects(options) {
   const codebuddyDir = options?.codebuddyDir ?? path.join(os.homedir(), ".codebuddy");
   const historyPath = path.join(codebuddyDir, "history.jsonl");
@@ -238,7 +351,7 @@ function readLocalCodebuddyProjects(options) {
   const historyByEncoded = /* @__PURE__ */ new Map();
   if (fs.existsSync(historyPath)) {
     try {
-      const lines = fs.readFileSync(historyPath, "utf8").split(/\r?\n/);
+      const lines = readBoundedTailLines(historyPath, MAX_HISTORY_READ_BYTES);
       for (const line of lines) {
         const trimmed = line.trim();
         if (!trimmed) continue;
@@ -340,283 +453,11 @@ function readLocalCodebuddyProjects(options) {
   };
 }
 
-// src/shared-store.ts
-import { spawn } from "node:child_process";
-import fs2 from "node:fs";
-import os2 from "node:os";
-import path2 from "node:path";
-var MAX_PERSISTED_TASKS = 100;
-function resolvePluginDataDir() {
-  const fromEnv = process.env.PLUGIN_DATA?.trim();
-  if (fromEnv) return fromEnv;
-  return path2.join(os2.homedir(), ".gemini", "antigravity", "plugin_data", "agy-buddy");
-}
-function getTasksFilePath(dataDir) {
-  return path2.join(dataDir, "tasks.json");
-}
-function getPrefsFilePath(dataDir) {
-  return path2.join(dataDir, "prefs.json");
-}
-function getCancelFlagPath(taskId, dataDir) {
-  const safeId = taskId.replace(/[^a-zA-Z0-9_-]/g, "_");
-  return path2.join(dataDir, "cancel-flags", `${safeId}.flag`);
-}
-function writeJsonAtomic(filePath, data, mode) {
-  fs2.mkdirSync(path2.dirname(filePath), { recursive: true });
-  const tmpPath = `${filePath}.${process.pid}.${Date.now()}.${Math.random().toString(36).slice(2, 6)}.tmp`;
-  const content = `${JSON.stringify(data, null, 2)}
-`;
-  fs2.writeFileSync(tmpPath, content, {
-    encoding: "utf8",
-    ...mode !== void 0 ? { mode } : {}
-  });
-  try {
-    fs2.renameSync(tmpPath, filePath);
-  } catch {
-    try {
-      fs2.copyFileSync(tmpPath, filePath);
-    } finally {
-      try {
-        fs2.unlinkSync(tmpPath);
-      } catch {
-      }
-    }
-  }
-}
-function isPidAlive(pid) {
-  if (typeof pid !== "number" || !Number.isInteger(pid) || pid <= 0) {
-    return false;
-  }
-  try {
-    process.kill(pid, 0);
-    return true;
-  } catch (err) {
-    const code = err?.code;
-    return code === "EPERM";
-  }
-}
-function killPidTree(pid) {
-  if (typeof pid !== "number" || !Number.isInteger(pid) || pid <= 0) return;
-  if (process.platform === "win32") {
-    try {
-      const killer = spawn("taskkill", ["/PID", String(pid), "/T", "/F"], {
-        windowsHide: true,
-        stdio: "ignore"
-      });
-      killer.on("error", () => {
-      });
-    } catch {
-    }
-    return;
-  }
-  try {
-    process.kill(pid, "SIGTERM");
-  } catch {
-  }
-}
-function loadTasks(dataDir = resolvePluginDataDir()) {
-  const filePath = getTasksFilePath(dataDir);
-  try {
-    if (!fs2.existsSync(filePath)) return [];
-    const parsed = JSON.parse(fs2.readFileSync(filePath, "utf8"));
-    if (!Array.isArray(parsed)) return [];
-    return parsed.filter(
-      (item) => Boolean(item && typeof item === "object" && typeof item.task_id === "string")
-    );
-  } catch {
-    return [];
-  }
-}
-function saveTasks(tasks, dataDir) {
-  const sorted = [...tasks].sort(
-    (a, b) => String(b.created_at || "").localeCompare(String(a.created_at || ""))
-  );
-  let trimmed = sorted;
-  if (sorted.length > MAX_PERSISTED_TASKS) {
-    const running = sorted.filter((t) => t.status === "running");
-    const finished = sorted.filter((t) => t.status !== "running").slice(0, Math.max(0, MAX_PERSISTED_TASKS - running.length));
-    trimmed = [...running, ...finished].sort(
-      (a, b) => String(b.created_at || "").localeCompare(String(a.created_at || ""))
-    );
-  }
-  writeJsonAtomic(getTasksFilePath(dataDir), trimmed);
-}
-function upsertTaskRecord(record, dataDir = resolvePluginDataDir()) {
-  const existing = loadTasks(dataDir);
-  const filtered = existing.filter((item) => item.task_id !== record.task_id);
-  filtered.unshift(record);
-  saveTasks(filtered, dataDir);
-  return filtered;
-}
-function reconcileStaleRunningTasks(dataDir = resolvePluginDataDir()) {
-  const tasks = loadTasks(dataDir);
-  let changed = false;
-  const nowIso = (/* @__PURE__ */ new Date()).toISOString();
-  const updated = tasks.map((task) => {
-    if (task.status !== "running") return task;
-    if (typeof task.pid === "number" && !isPidAlive(task.pid)) {
-      changed = true;
-      return {
-        ...task,
-        status: "interrupted",
-        updated_at: nowIso,
-        finished_at: nowIso,
-        error: "Process is no longer running (reconciled)"
-      };
-    }
-    return task;
-  });
-  if (changed) {
-    saveTasks(updated, dataDir);
-  }
-  return updated;
-}
-function clearFinishedTasks(dataDir = resolvePluginDataDir()) {
-  const tasks = reconcileStaleRunningTasks(dataDir);
-  const remaining = tasks.filter((task) => task.status === "running");
-  if (remaining.length !== tasks.length) {
-    saveTasks(remaining, dataDir);
-  }
-  return remaining;
-}
-function writeCancelFlag(taskId, dataDir = resolvePluginDataDir()) {
-  const flagPath = getCancelFlagPath(taskId, dataDir);
-  fs2.mkdirSync(path2.dirname(flagPath), { recursive: true });
-  fs2.writeFileSync(flagPath, `${(/* @__PURE__ */ new Date()).toISOString()}
-`, "utf8");
-}
-function loadPrefs(dataDir = resolvePluginDataDir()) {
-  const filePath = getPrefsFilePath(dataDir);
-  const fallback = {
-    modelNotes: {},
-    pinnedProjects: []
-  };
-  try {
-    if (!fs2.existsSync(filePath)) return fallback;
-    const raw = JSON.parse(fs2.readFileSync(filePath, "utf8"));
-    if (!raw || typeof raw !== "object") return fallback;
-    const obj = raw;
-    const defaultModel = typeof obj.defaultModel === "string" && obj.defaultModel.trim() ? obj.defaultModel.trim() : void 0;
-    const modelNotes = {};
-    if (obj.modelNotes && typeof obj.modelNotes === "object" && !Array.isArray(obj.modelNotes)) {
-      for (const [k, v] of Object.entries(obj.modelNotes)) {
-        if (typeof v === "string" && v.trim()) {
-          modelNotes[k] = v.trim();
-        }
-      }
-    }
-    const pinnedProjects = Array.isArray(obj.pinnedProjects) ? obj.pinnedProjects.filter(
-      (p) => Boolean(p && typeof p === "object" && typeof p.path === "string")
-    ).map((p) => ({
-      path: p.path.trim(),
-      ...typeof p.label === "string" && p.label.trim() ? { label: p.label.trim() } : {},
-      ...p.defaultMode === "readonly" || p.defaultMode === "write" ? { defaultMode: p.defaultMode } : {},
-      pinnedAt: typeof p.pinnedAt === "string" ? p.pinnedAt : (/* @__PURE__ */ new Date()).toISOString()
-    })) : [];
-    return {
-      ...defaultModel ? { defaultModel } : {},
-      modelNotes,
-      pinnedProjects,
-      ...typeof obj.updatedAt === "string" ? { updatedAt: obj.updatedAt } : {}
-    };
-  } catch {
-    return fallback;
-  }
-}
-function savePrefs(patch, dataDir = resolvePluginDataDir()) {
-  const current = loadPrefs(dataDir);
-  const next = {
-    modelNotes: patch.modelNotes !== void 0 ? { ...patch.modelNotes } : { ...current.modelNotes },
-    pinnedProjects: patch.pinnedProjects !== void 0 ? [...patch.pinnedProjects] : [...current.pinnedProjects],
-    updatedAt: (/* @__PURE__ */ new Date()).toISOString()
-  };
-  if (patch.defaultModel !== void 0) {
-    const trimmed = patch.defaultModel.trim();
-    if (trimmed) next.defaultModel = trimmed;
-  } else if (current.defaultModel) {
-    next.defaultModel = current.defaultModel;
-  }
-  writeJsonAtomic(getPrefsFilePath(dataDir), next);
-  return next;
-}
-function asNumber(val) {
-  return typeof val === "number" && Number.isFinite(val) ? val : 0;
-}
-function computeModelUsageStats(tasks) {
-  const byModelMap = /* @__PURE__ */ new Map();
-  let runningTasks = 0;
-  let completedTasks = 0;
-  let failedTasks = 0;
-  let totalCredits = 0;
-  let totalInputTokens = 0;
-  let totalOutputTokens = 0;
-  let totalCacheReadTokens = 0;
-  for (const task of tasks) {
-    if (task.status === "running") runningTasks += 1;
-    else if (task.status === "completed") completedTasks += 1;
-    else failedTasks += 1;
-    const credits = asNumber(task.credits);
-    const inputTokens = asNumber(task.usage?.input_tokens);
-    const outputTokens = asNumber(task.usage?.output_tokens);
-    const cacheReadTokens = asNumber(task.usage?.cache_read_input_tokens);
-    totalCredits += credits;
-    totalInputTokens += inputTokens;
-    totalOutputTokens += outputTokens;
-    totalCacheReadTokens += cacheReadTokens;
-    const modelKey = task.model || task.requested_model || "(account-default)";
-    const cur = byModelMap.get(modelKey) ?? {
-      taskCount: 0,
-      completedCount: 0,
-      failedCount: 0,
-      totalCredits: 0,
-      totalInputTokens: 0,
-      totalOutputTokens: 0,
-      totalCacheReadTokens: 0,
-      totalDurationMs: 0,
-      lastUsedAt: task.created_at || ""
-    };
-    cur.taskCount += 1;
-    if (task.status === "completed") cur.completedCount += 1;
-    else if (task.status !== "running") cur.failedCount += 1;
-    cur.totalCredits += credits;
-    cur.totalInputTokens += inputTokens;
-    cur.totalOutputTokens += outputTokens;
-    cur.totalCacheReadTokens += cacheReadTokens;
-    cur.totalDurationMs += asNumber(task.elapsed_ms);
-    if ((task.created_at || "") > cur.lastUsedAt) {
-      cur.lastUsedAt = task.created_at || "";
-    }
-    byModelMap.set(modelKey, cur);
-  }
-  const byModel = [...byModelMap.entries()].map(([model, agg]) => ({
-    model,
-    taskCount: agg.taskCount,
-    completedCount: agg.completedCount,
-    failedCount: agg.failedCount,
-    totalCredits: Number(agg.totalCredits.toFixed(4)),
-    totalInputTokens: agg.totalInputTokens,
-    totalOutputTokens: agg.totalOutputTokens,
-    totalCacheReadTokens: agg.totalCacheReadTokens,
-    avgDurationMs: agg.taskCount > 0 ? Math.round(agg.totalDurationMs / agg.taskCount) : 0,
-    lastUsedAt: agg.lastUsedAt
-  })).sort((a, b) => b.totalCredits - a.totalCredits || b.taskCount - a.taskCount);
-  return {
-    totalTasks: tasks.length,
-    runningTasks,
-    completedTasks,
-    failedTasks,
-    totalCredits: Number(totalCredits.toFixed(4)),
-    totalInputTokens,
-    totalOutputTokens,
-    totalCacheReadTokens,
-    byModel
-  };
-}
-
-// src/stream-parser.ts
+// src/core/stream-parser.ts
 var MAX_ACTIVITIES = 30;
 var MAX_NON_JSON_BYTES = 8192;
 var MAX_SUMMARY_CHARS = 120;
+var MAX_ASSISTANT_PREVIEW_CHARS = 512 * 1024;
 function truncate(text, maxLen) {
   if (text.length <= maxLen) return text;
   return `${text.slice(0, maxLen - 3)}...`;
@@ -780,7 +621,8 @@ ${line}` : line;
         }
       }
       if (textParts.length > 0) {
-        this.latestAssistantText = textParts.join("\n");
+        const joined = textParts.join("\n");
+        this.latestAssistantText = joined.length > MAX_ASSISTANT_PREVIEW_CHARS ? joined.slice(0, MAX_ASSISTANT_PREVIEW_CHARS) : joined;
       }
       return;
     }
@@ -803,46 +645,55 @@ ${line}` : line;
   }
 };
 
-// src/codebuddy-cli.ts
+// src/core/codebuddy-cli.ts
 var SETUP_GUIDE = [
-  "\u672C\u673A\u5C1A\u672A\u5C31\u7EEA CodeBuddy CLI\uFF08\u4E0E WorkBuddy \u5171\u4EAB\u8D26\u53F7\u548C\u79EF\u5206\uFF09\u3002\u8BF7\u6309\u4EE5\u4E0B\u6B65\u9AA4\u5B8C\u6210\u914D\u7F6E\uFF1A",
-  "1. \u5B89\u88C5 CLI\uFF08\u9700\u8981 Node.js >= 18.20\uFF09\uFF1Anpm install -g @tencent-ai/codebuddy-code",
-  "2. \u9A8C\u8BC1\u5B89\u88C5\uFF1Acodebuddy --version",
-  "3. \u767B\u5F55\u8D26\u53F7\uFF1A\u5728\u7EC8\u7AEF\u8FD0\u884C codebuddy\uFF0C\u6309\u63D0\u793A\u626B\u7801\u767B\u5F55\u4F60\u7684 WorkBuddy / \u817E\u8BAF\u4E91\u8D26\u53F7",
-  "4. \u5B8C\u6210\u540E\u56DE\u5230 Antigravity \u91CD\u65B0\u8C03\u7528 buddy_health_check \u5373\u53EF\u3002"
+  "Local CodeBuddy CLI is not ready (shares account and credits with WorkBuddy). Complete setup:",
+  "1. Install CLI (Node.js >= 18.0.0): npm install -g @tencent-ai/codebuddy-code",
+  "2. Verify installation: codebuddy --version",
+  "3. Sign in: run `codebuddy` in your terminal and complete account authentication",
+  "4. Re-run the environment check once signed in."
 ].join("\n");
+var CMD_UNSAFE_META_RE = /[&|<>^%!"\r\n]/;
 function isFile(filePath) {
   try {
-    return fs3.statSync(filePath).isFile();
+    return fs2.statSync(filePath).isFile();
   } catch {
     return false;
   }
 }
 function isExecutablePosix(filePath) {
   try {
-    if (!fs3.statSync(filePath).isFile()) return false;
-    fs3.accessSync(filePath, fs3.constants.X_OK);
+    if (!fs2.statSync(filePath).isFile()) return false;
+    fs2.accessSync(filePath, fs2.constants.X_OK);
     return true;
   } catch {
     return false;
   }
 }
 function unwrapWindowsCmd(cmdPath) {
-  const dir = path3.dirname(cmdPath);
-  const standardJs = path3.join(dir, "node_modules", "@tencent-ai", "codebuddy-code", "bin", "codebuddy");
-  if (isFile(standardJs)) {
-    return {
-      command: process.execPath,
-      prefixArgs: [standardJs],
-      displayPath: cmdPath,
-      kind: "npm-js"
-    };
+  const dir = path2.dirname(cmdPath);
+  const pkgBase = path2.join(dir, "node_modules", "@tencent-ai", "codebuddy-code");
+  const candidates = [
+    path2.join(pkgBase, "bin", "codebuddy"),
+    path2.join(pkgBase, "bin", "codebuddy.js"),
+    path2.join(pkgBase, "dist", "cli.js"),
+    path2.join(pkgBase, "cli.js")
+  ];
+  for (const jsPath of candidates) {
+    if (isFile(jsPath)) {
+      return {
+        command: process.execPath,
+        prefixArgs: [jsPath],
+        displayPath: cmdPath,
+        kind: "npm-js"
+      };
+    }
   }
   try {
-    const content = fs3.readFileSync(cmdPath, "utf8");
+    const content = fs2.readFileSync(cmdPath, "utf8");
     const match = content.match(/%dp0%[\\/]([^\s"']+\bcodebuddy(?:\.[cm]?js)?)/i);
     if (match?.[1]) {
-      const candidate = path3.resolve(dir, match[1].replace(/[\\/]+/g, path3.sep));
+      const candidate = path2.resolve(dir, match[1].replace(/[\\/]+/g, path2.sep));
       if (isFile(candidate)) {
         return {
           command: process.execPath,
@@ -861,11 +712,21 @@ function unwrapWindowsCmd(cmdPath) {
     kind: "cmd-fallback"
   };
 }
+function assertArgsSafeForExecutable(resolved, args) {
+  if (resolved.kind !== "cmd-fallback") return;
+  for (const arg of args) {
+    if (CMD_UNSAFE_META_RE.test(arg)) {
+      throw new Error(
+        "Refusing to execute codebuddy via cmd.exe fallback with shell metacharacters in arguments. Install native codebuddy or standard npm JS entrypoint."
+      );
+    }
+  }
+}
 function getSearchDirs() {
   const rawPath = process.env.PATH || process.env.Path || "";
-  const dirs = rawPath.split(path3.delimiter).map((entry) => entry.trim().replace(/^"(.*)"$/, "$1")).filter(Boolean);
+  const dirs = rawPath.split(path2.delimiter).map((entry) => entry.trim().replace(/^"(.*)"$/, "$1")).filter(Boolean);
   if (process.platform === "win32" && process.env.APPDATA) {
-    dirs.push(path3.join(process.env.APPDATA, "npm"));
+    dirs.push(path2.join(process.env.APPDATA, "npm"));
   }
   return [...new Set(dirs)];
 }
@@ -894,7 +755,7 @@ function resolveCodebuddyExecutable() {
   const dirs = getSearchDirs();
   if (process.platform === "win32") {
     for (const dir of dirs) {
-      const exePath = path3.join(dir, "codebuddy.exe");
+      const exePath = path2.join(dir, "codebuddy.exe");
       if (isFile(exePath)) {
         return {
           command: exePath,
@@ -905,7 +766,7 @@ function resolveCodebuddyExecutable() {
       }
     }
     for (const dir of dirs) {
-      const cmdPath = path3.join(dir, "codebuddy.cmd");
+      const cmdPath = path2.join(dir, "codebuddy.cmd");
       if (isFile(cmdPath)) {
         return unwrapWindowsCmd(cmdPath);
       }
@@ -913,7 +774,7 @@ function resolveCodebuddyExecutable() {
     return null;
   }
   for (const dir of dirs) {
-    const binPath = path3.join(dir, "codebuddy");
+    const binPath = path2.join(dir, "codebuddy");
     if (isExecutablePosix(binPath)) {
       return {
         command: binPath,
@@ -932,17 +793,19 @@ function parseModelsFromHelp(helpText) {
   return [...new Set(models)];
 }
 function runExecCapture(resolved, args, options) {
+  assertArgsSafeForExecutable(resolved, args);
   const timeoutMs = options?.timeoutMs ?? 1e4;
   return new Promise((resolve) => {
     let stdout = "";
     let stderr = "";
     let settled = false;
     let timedOut = false;
-    const child = spawn2(resolved.command, [...resolved.prefixArgs, ...args], {
+    const child = spawn(resolved.command, [...resolved.prefixArgs, ...args], {
+      ...options?.cwd ? { cwd: options.cwd } : {},
       shell: false,
       windowsHide: true,
       stdio: ["pipe", "pipe", "pipe"],
-      env: process.env
+      env: buildSafeChildEnv()
     });
     const timer = setTimeout(() => {
       timedOut = true;
@@ -977,30 +840,10 @@ function runExecCapture(resolved, args, options) {
   });
 }
 function detectLocalLoginFiles() {
-  const codebuddyDir = path3.join(os3.homedir(), ".codebuddy");
-  return isFile(path3.join(codebuddyDir, "user-state.json")) || isFile(path3.join(codebuddyDir, "settings.json"));
-}
-async function checkCliLatestVersion(timeoutMs = 6e3) {
-  try {
-    const res = await fetch("https://registry.npmjs.org/@tencent-ai/codebuddy-code/latest", {
-      headers: { Accept: "application/json" },
-      signal: AbortSignal.timeout(timeoutMs)
-    });
-    if (!res.ok) {
-      return { error: `npm registry returned HTTP ${res.status}` };
-    }
-    const json = await res.json();
-    if (typeof json?.version === "string" && json.version.trim()) {
-      return { latestVersion: json.version.trim() };
-    }
-    return { error: "npm registry response missing version field" };
-  } catch (err) {
-    return { error: err instanceof Error ? err.message : String(err) };
-  }
+  const codebuddyDir = path2.join(os2.homedir(), ".codebuddy");
+  return isFile(path2.join(codebuddyDir, "user-state.json")) || isFile(path2.join(codebuddyDir, "settings.json"));
 }
 async function checkCodebuddyHealth(options) {
-  const dashboardUri = "sidecar://agy-buddy/dashboard/";
-  const prefs = loadPrefs(options?.dataDir ?? resolvePluginDataDir());
   const executable = resolveCodebuddyExecutable();
   if (!executable) {
     const catalog2 = readDynamicModelCatalog([]);
@@ -1010,8 +853,8 @@ async function checkCodebuddyHealth(options) {
       loginDetected: false,
       availableModels: [],
       catalogSyncedAt: catalog2.syncedAt,
-      ...prefs.defaultModel ? { defaultModel: prefs.defaultModel } : {},
-      dashboardUri,
+      ...options?.defaultModel ? { defaultModel: options.defaultModel } : {},
+      ...options?.dashboardUri ? { dashboardUri: options.dashboardUri } : {},
       setupGuide: SETUP_GUIDE
     };
   }
@@ -1077,216 +920,407 @@ async function checkCodebuddyHealth(options) {
     version,
     availableModels,
     catalogSyncedAt: catalog.syncedAt,
-    ...prefs.defaultModel ? { defaultModel: prefs.defaultModel } : {},
-    dashboardUri,
+    ...options?.defaultModel ? { defaultModel: options.defaultModel } : {},
+    ...options?.dashboardUri ? { dashboardUri: options.dashboardUri } : {},
     modelsWithMultipliers,
     ...authProbe ? { authProbe } : {},
     ...ready ? {} : {
-      setupGuide: "\u5DF2\u68C0\u6D4B\u5230 codebuddy CLI\uFF0C\u4F46\u5C1A\u672A\u68C0\u6D4B\u5230\u767B\u5F55\u6001\u6216\u63A2\u6D4B\u5931\u8D25\u3002\u8BF7\u5728\u7EC8\u7AEF\u8FD0\u884C codebuddy \u5B8C\u6210\u8D26\u53F7\u767B\u5F55\u540E\u91CD\u8BD5\u3002"
+      setupGuide: "codebuddy CLI detected, but login state was not found or probe failed. Run `codebuddy` in your terminal to sign in and retry."
     }
   };
 }
 
-// src/sidecar-server.ts
-var MAX_BODY_BYTES = 256 * 1024;
-var HEALTH_CACHE_TTL_MS = 6e4;
-var PROJECTS_CACHE_TTL_MS = 15e3;
-var PRELOAD_SHIM_JS = `(function() {
-  var params = new URLSearchParams(window.location.search);
-  var boot = window.__SIDECAR_BOOT__ || {};
-  var token = params.get('token') || boot.token || '';
-  var conversationId = params.get('conversationId') || boot.conversationId || '';
-  var workspaceUris = [];
-  var wsListeners = new Set();
-
-  window.addEventListener('message', function(event) {
-    if (!event.data || typeof event.data !== 'object') return;
-    if (event.data.type === 'theme-change') {
-      var vars = (event.data.payload && event.data.payload.cssVariables) || {};
-      Object.keys(vars).forEach(function(k) {
-        document.documentElement.style.setProperty(k, vars[k]);
-      });
-      if (event.data.payload && event.data.payload.theme) {
-        document.documentElement.setAttribute('data-theme', event.data.payload.theme);
-      }
-      window.dispatchEvent(new CustomEvent('agy-buddy-theme', { detail: event.data.payload || {} }));
-    } else if (event.data.type === 'workspace-change') {
-      var list = (event.data.payload && event.data.payload.workspaceUris) || [];
-      workspaceUris = Array.isArray(list) ? list.slice() : [];
-      wsListeners.forEach(function(fn) { try { fn(workspaceUris.slice()); } catch (_) {} });
-    }
-  });
-
-  function secureFetch(url, options) {
-    var init = Object.assign({}, options || {});
-    var headers = new Headers(init.headers || {});
-    if (token) headers.set('X-Sidecar-Token', token);
-    if (init.body && typeof init.body === 'string' && !headers.has('Content-Type')) {
-      headers.set('Content-Type', 'application/json');
-    }
-    init.headers = headers;
-    return window.fetch(url, init);
-  }
-
-  function createUiFallback() {
-    return {
-      toggleAuxPane: function(request) {
-        try {
-          if (window.parent && window.parent !== window) {
-            window.parent.postMessage({ type: 'toggle-aux-pane', payload: request || {} }, '*');
-          }
-        } catch (_) {}
-      }
-    };
-  }
-
-  if (!window.sidecar) {
-    window.sidecar = {
-      conversationId: conversationId,
-      fetch: secureFetch,
-      getWorkspaceUris: function() { return Promise.resolve(workspaceUris.slice()); },
-      onWorkspaceChange: function(fn) {
-        if (typeof fn !== 'function') return function() {};
-        wsListeners.add(fn);
-        return function() { wsListeners.delete(fn); };
-      },
-      ui: createUiFallback()
-    };
-  } else {
-    var origFetch = window.sidecar.fetch ? window.sidecar.fetch.bind(window.sidecar) : window.fetch.bind(window);
-    window.sidecar.__buddyFetch = function(url, options) {
-      var init = Object.assign({}, options || {});
-      var headers = new Headers(init.headers || {});
-      if (token) headers.set('X-Sidecar-Token', token);
-      if (init.body && typeof init.body === 'string' && !headers.has('Content-Type')) {
-        headers.set('Content-Type', 'application/json');
-      }
-      init.headers = headers;
-      return origFetch(url, init);
-    };
-    if (!window.sidecar.ui) {
-      window.sidecar.ui = createUiFallback();
-    } else if (typeof window.sidecar.ui.toggleAuxPane !== 'function') {
-      window.sidecar.ui.toggleAuxPane = createUiFallback().toggleAuxPane;
-    }
-  }
-})();`;
-function resolveDefaultPluginRoot() {
-  const here = path4.dirname(fileURLToPath(import.meta.url));
-  const candidates = [
-    path4.resolve(here, ".."),
-    path4.resolve(here, "..", ".."),
-    here
-  ];
-  for (const dir of candidates) {
-    if (fs4.existsSync(path4.join(dir, "plugin.json"))) {
-      return dir;
-    }
-  }
-  return path4.resolve(here, "..");
-}
-function safeCompareTokens(candidate, expected) {
-  if (!candidate || !expected) return false;
-  const a = Buffer.from(candidate, "utf8");
-  const b = Buffer.from(expected, "utf8");
-  return a.length === b.length && timingSafeEqual(a, b);
-}
-function isAllowedOriginHeader(originHeader) {
-  if (!originHeader || originHeader === "null") return true;
-  const orig = String(originHeader).trim().toLowerCase();
-  if (orig.startsWith("vscode-webview://")) return true;
-  if (orig.startsWith("plugin://")) return true;
+// src/antigravity/shared-store.ts
+import { spawn as spawn2 } from "node:child_process";
+import fs3 from "node:fs";
+import os3 from "node:os";
+import path3 from "node:path";
+var MAX_PERSISTED_TASKS = 100;
+var LOCK_STALE_MS = 1e4;
+var LOCK_MAX_WAIT_MS = 600;
+var RESERVED_KEYS = /* @__PURE__ */ new Set(["__proto__", "constructor", "prototype"]);
+var sleepBuffer = new Int32Array(new SharedArrayBuffer(4));
+function sleepSync(ms) {
   try {
-    const parsed = new URL(orig);
-    return (parsed.protocol === "http:" || parsed.protocol === "https:") && (parsed.hostname === "127.0.0.1" || parsed.hostname === "localhost");
+    Atomics.wait(sleepBuffer, 0, 0, ms);
   } catch {
-    return false;
+    const until = Date.now() + ms;
+    while (Date.now() < until) {
+    }
   }
 }
-function injectBootIntoHtml(rawHtml, payload) {
-  const bootJson = JSON.stringify(payload).replace(/</g, "\\u003c");
-  const bootScript = `<script>window.__SIDECAR_BOOT__=${bootJson};</script>`;
-  const preloadRe = /<script\b[^>]*\bsrc=(["'])\/preload\.js\1[^>]*>/i;
-  let html;
-  if (preloadRe.test(rawHtml)) {
-    html = rawHtml.replace(preloadRe, (match) => `${bootScript}
-  ${match}`);
-  } else if (rawHtml.includes("</head>")) {
-    html = rawHtml.replace("</head>", `${bootScript}
-</head>`);
-  } else {
-    html = `${bootScript}
-${rawHtml}`;
-  }
-  if (payload.token) {
-    html = html.replace(
-      /src=(["'])\/preload\.js\1/g,
-      `src=$1/preload.js?token=${encodeURIComponent(payload.token)}$1`
-    );
-  }
-  return html;
-}
-function sendJson(res, status, payload) {
-  res.writeHead(status, {
-    "Content-Type": "application/json; charset=utf-8",
-    "Cache-Control": "no-store",
-    "X-Content-Type-Options": "nosniff"
-  });
-  res.end(JSON.stringify(payload));
-}
-async function readJsonBody(req) {
-  return new Promise((resolve, reject) => {
-    let size = 0;
-    const chunks = [];
-    req.on("data", (chunk) => {
-      size += chunk.length;
-      if (size > MAX_BODY_BYTES) {
-        reject(new Error("Request body too large"));
-        req.destroy();
-        return;
+function withStoreLock(targetPath, fn) {
+  fs3.mkdirSync(path3.dirname(targetPath), { recursive: true });
+  const lockPath = `${targetPath}.lock`;
+  const deadline = Date.now() + LOCK_MAX_WAIT_MS;
+  let acquired = false;
+  while (!acquired) {
+    try {
+      const fd = fs3.openSync(lockPath, "wx");
+      try {
+        fs3.writeFileSync(fd, `${process.pid}
+`, "utf8");
+      } finally {
+        fs3.closeSync(fd);
       }
-      chunks.push(chunk);
-    });
-    req.on("end", () => {
-      const raw = Buffer.concat(chunks).toString("utf8").trim();
-      if (!raw) {
-        resolve({});
-        return;
+      acquired = true;
+    } catch (err) {
+      const code = err?.code;
+      if (code !== "EEXIST") {
+        break;
       }
       try {
-        const parsed = JSON.parse(raw);
-        resolve(
-          parsed && typeof parsed === "object" && !Array.isArray(parsed) ? parsed : {}
-        );
+        const st = fs3.statSync(lockPath);
+        if (Date.now() - st.mtimeMs > LOCK_STALE_MS) {
+          fs3.unlinkSync(lockPath);
+          continue;
+        }
       } catch {
-        reject(new Error("Invalid JSON body"));
+        continue;
       }
-    });
-    req.on("error", reject);
+      if (Date.now() >= deadline) {
+        break;
+      }
+      sleepSync(12);
+    }
+  }
+  try {
+    return fn();
+  } finally {
+    if (acquired) {
+      try {
+        fs3.unlinkSync(lockPath);
+      } catch {
+      }
+    }
+  }
+}
+function resolvePluginDataDir() {
+  const fromEnv = process.env.PLUGIN_DATA?.trim();
+  if (fromEnv) return fromEnv;
+  return path3.join(os3.homedir(), ".gemini", "antigravity", "plugin_data", "agy-buddy");
+}
+function getTasksFilePath(dataDir) {
+  return path3.join(dataDir, "tasks.json");
+}
+function getPrefsFilePath(dataDir) {
+  return path3.join(dataDir, "prefs.json");
+}
+function getCancelFlagPath(taskId, dataDir) {
+  const safeId = taskId.replace(/[^a-zA-Z0-9_-]/g, "_");
+  return path3.join(dataDir, "cancel-flags", `${safeId}.flag`);
+}
+function writeJsonAtomic(filePath, data, mode) {
+  fs3.mkdirSync(path3.dirname(filePath), { recursive: true });
+  const tmpPath = `${filePath}.${process.pid}.${Date.now()}.${Math.random().toString(36).slice(2, 6)}.tmp`;
+  const content = `${JSON.stringify(data, null, 2)}
+`;
+  fs3.writeFileSync(tmpPath, content, {
+    encoding: "utf8",
+    ...mode !== void 0 ? { mode } : {}
+  });
+  try {
+    fs3.renameSync(tmpPath, filePath);
+  } catch {
+    try {
+      fs3.copyFileSync(tmpPath, filePath);
+    } finally {
+      try {
+        fs3.unlinkSync(tmpPath);
+      } catch {
+      }
+    }
+  }
+}
+function isPidAlive(pid) {
+  if (typeof pid !== "number" || !Number.isInteger(pid) || pid <= 0) {
+    return false;
+  }
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (err) {
+    const code = err?.code;
+    return code === "EPERM";
+  }
+}
+function killPidTree(pid) {
+  if (typeof pid !== "number" || !Number.isInteger(pid) || pid <= 0) return;
+  if (process.platform === "win32") {
+    try {
+      const killer = spawn2("taskkill", ["/PID", String(pid), "/T", "/F"], {
+        windowsHide: true,
+        stdio: "ignore"
+      });
+      killer.on("error", () => {
+      });
+    } catch {
+    }
+    return;
+  }
+  try {
+    process.kill(pid, "SIGTERM");
+  } catch {
+  }
+}
+function loadTasks(dataDir = resolvePluginDataDir()) {
+  const filePath = getTasksFilePath(dataDir);
+  try {
+    if (!fs3.existsSync(filePath)) return [];
+    const parsed = JSON.parse(fs3.readFileSync(filePath, "utf8"));
+    if (!Array.isArray(parsed)) return [];
+    return parsed.filter(
+      (item) => Boolean(item && typeof item === "object" && typeof item.task_id === "string")
+    );
+  } catch {
+    return [];
+  }
+}
+function saveTasks(tasks, dataDir) {
+  const sorted = [...tasks].sort(
+    (a, b) => String(b.created_at || "").localeCompare(String(a.created_at || ""))
+  );
+  let trimmed = sorted;
+  if (sorted.length > MAX_PERSISTED_TASKS) {
+    const running = sorted.filter((t) => t.status === "running");
+    const finished = sorted.filter((t) => t.status !== "running").slice(0, Math.max(0, MAX_PERSISTED_TASKS - running.length));
+    trimmed = [...running, ...finished].sort(
+      (a, b) => String(b.created_at || "").localeCompare(String(a.created_at || ""))
+    );
+  }
+  writeJsonAtomic(getTasksFilePath(dataDir), trimmed);
+}
+function upsertTaskRecord(record, dataDir = resolvePluginDataDir()) {
+  return withStoreLock(getTasksFilePath(dataDir), () => {
+    const existing = loadTasks(dataDir);
+    const filtered = existing.filter((item) => item.task_id !== record.task_id);
+    filtered.unshift(record);
+    saveTasks(filtered, dataDir);
+    return filtered;
   });
 }
-function readPluginManifest(pluginRoot) {
-  try {
-    const manifestPath = path4.join(pluginRoot, "plugin.json");
-    if (!fs4.existsSync(manifestPath)) return { version: "0.3.0" };
-    const parsed = JSON.parse(fs4.readFileSync(manifestPath, "utf8"));
-    const version = typeof parsed.version === "string" && parsed.version.trim() ? parsed.version.trim() : "0.3.0";
-    let repositoryUrl;
-    if (typeof parsed.repository === "string" && parsed.repository.trim()) {
-      repositoryUrl = parsed.repository.trim();
-    } else if (parsed.repository && typeof parsed.repository === "object" && typeof parsed.repository.url === "string") {
-      repositoryUrl = String(parsed.repository.url).trim();
+function reconcileStaleRunningTasks(dataDir = resolvePluginDataDir()) {
+  return withStoreLock(getTasksFilePath(dataDir), () => {
+    const tasks = loadTasks(dataDir);
+    let changed = false;
+    const nowIso = (/* @__PURE__ */ new Date()).toISOString();
+    const updated = tasks.map((task) => {
+      if (task.status !== "running") return task;
+      if (typeof task.pid === "number" && !isPidAlive(task.pid)) {
+        changed = true;
+        return {
+          ...task,
+          status: "interrupted",
+          updated_at: nowIso,
+          finished_at: nowIso,
+          error: "Process is no longer running (reconciled)"
+        };
+      }
+      return task;
+    });
+    if (changed) {
+      saveTasks(updated, dataDir);
     }
-    return { version, repositoryUrl };
+    return updated;
+  });
+}
+function clearFinishedTasks(dataDir = resolvePluginDataDir()) {
+  return withStoreLock(getTasksFilePath(dataDir), () => {
+    const tasks = loadTasks(dataDir);
+    const nowIso = (/* @__PURE__ */ new Date()).toISOString();
+    const reconciled = tasks.map((task) => {
+      if (task.status === "running" && typeof task.pid === "number" && !isPidAlive(task.pid)) {
+        return {
+          ...task,
+          status: "interrupted",
+          updated_at: nowIso,
+          finished_at: nowIso,
+          error: "Process is no longer running (reconciled)"
+        };
+      }
+      return task;
+    });
+    const remaining = reconciled.filter((task) => task.status === "running");
+    if (remaining.length !== tasks.length) {
+      saveTasks(remaining, dataDir);
+    }
+    return remaining;
+  });
+}
+function writeCancelFlag(taskId, dataDir = resolvePluginDataDir()) {
+  const flagPath = getCancelFlagPath(taskId, dataDir);
+  fs3.mkdirSync(path3.dirname(flagPath), { recursive: true });
+  fs3.writeFileSync(flagPath, `${(/* @__PURE__ */ new Date()).toISOString()}
+`, "utf8");
+}
+function sanitizeNotesRecord(raw) {
+  const notes = /* @__PURE__ */ Object.create(null);
+  if (raw && typeof raw === "object" && !Array.isArray(raw)) {
+    for (const [k, v] of Object.entries(raw)) {
+      if (RESERVED_KEYS.has(k)) continue;
+      if (typeof v === "string" && v.trim()) {
+        notes[k] = v.trim();
+      }
+    }
+  }
+  return notes;
+}
+function loadPrefs(dataDir = resolvePluginDataDir()) {
+  const filePath = getPrefsFilePath(dataDir);
+  const fallback = {
+    modelNotes: /* @__PURE__ */ Object.create(null),
+    pinnedProjects: []
+  };
+  try {
+    if (!fs3.existsSync(filePath)) return fallback;
+    const raw = JSON.parse(fs3.readFileSync(filePath, "utf8"));
+    if (!raw || typeof raw !== "object") return fallback;
+    const obj = raw;
+    const defaultModel = typeof obj.defaultModel === "string" && obj.defaultModel.trim() ? obj.defaultModel.trim() : void 0;
+    const modelNotes = sanitizeNotesRecord(obj.modelNotes);
+    const pinnedProjects = Array.isArray(obj.pinnedProjects) ? obj.pinnedProjects.filter(
+      (p) => Boolean(
+        p && typeof p === "object" && typeof p.path === "string" && p.path.trim()
+      )
+    ).map((p) => ({
+      path: p.path.trim(),
+      ...typeof p.label === "string" && p.label.trim() ? { label: p.label.trim() } : {},
+      ...p.defaultMode === "readonly" || p.defaultMode === "write" ? { defaultMode: p.defaultMode } : {},
+      pinnedAt: typeof p.pinnedAt === "string" ? p.pinnedAt : (/* @__PURE__ */ new Date()).toISOString()
+    })) : [];
+    return {
+      ...defaultModel ? { defaultModel } : {},
+      modelNotes,
+      pinnedProjects,
+      ...typeof obj.updatedAt === "string" ? { updatedAt: obj.updatedAt } : {}
+    };
   } catch {
-    return { version: "0.3.0" };
+    return fallback;
+  }
+}
+function savePrefs(patch, dataDir = resolvePluginDataDir()) {
+  const filePath = getPrefsFilePath(dataDir);
+  return withStoreLock(filePath, () => {
+    const current = loadPrefs(dataDir);
+    const next = {
+      modelNotes: patch.modelNotes !== void 0 ? sanitizeNotesRecord(patch.modelNotes) : sanitizeNotesRecord(current.modelNotes),
+      pinnedProjects: patch.pinnedProjects !== void 0 ? [...patch.pinnedProjects] : [...current.pinnedProjects],
+      updatedAt: (/* @__PURE__ */ new Date()).toISOString()
+    };
+    if (patch.defaultModel !== void 0) {
+      const trimmed = patch.defaultModel.trim();
+      if (trimmed) next.defaultModel = trimmed;
+    } else if (current.defaultModel) {
+      next.defaultModel = current.defaultModel;
+    }
+    writeJsonAtomic(filePath, next);
+    return next;
+  });
+}
+function asNumber(val) {
+  return typeof val === "number" && Number.isFinite(val) ? val : 0;
+}
+function computeModelUsageStats(tasks) {
+  const byModelMap = /* @__PURE__ */ new Map();
+  let runningTasks = 0;
+  let completedTasks = 0;
+  let failedTasks = 0;
+  let totalCredits = 0;
+  let totalInputTokens = 0;
+  let totalOutputTokens = 0;
+  let totalCacheReadTokens = 0;
+  for (const task of tasks) {
+    if (task.status === "running") runningTasks += 1;
+    else if (task.status === "completed") completedTasks += 1;
+    else failedTasks += 1;
+    const credits = asNumber(task.credits);
+    const inputTokens = asNumber(task.usage?.input_tokens);
+    const outputTokens = asNumber(task.usage?.output_tokens);
+    const cacheReadTokens = asNumber(task.usage?.cache_read_input_tokens);
+    totalCredits += credits;
+    totalInputTokens += inputTokens;
+    totalOutputTokens += outputTokens;
+    totalCacheReadTokens += cacheReadTokens;
+    const modelKey = task.model || task.requested_model || "(account-default)";
+    const cur = byModelMap.get(modelKey) ?? {
+      taskCount: 0,
+      completedCount: 0,
+      failedCount: 0,
+      totalCredits: 0,
+      totalInputTokens: 0,
+      totalOutputTokens: 0,
+      totalCacheReadTokens: 0,
+      totalDurationMs: 0,
+      lastUsedAt: task.created_at || ""
+    };
+    cur.taskCount += 1;
+    if (task.status === "completed") cur.completedCount += 1;
+    else if (task.status !== "running") cur.failedCount += 1;
+    cur.totalCredits += credits;
+    cur.totalInputTokens += inputTokens;
+    cur.totalOutputTokens += outputTokens;
+    cur.totalCacheReadTokens += cacheReadTokens;
+    cur.totalDurationMs += asNumber(task.elapsed_ms);
+    if ((task.created_at || "") > cur.lastUsedAt) {
+      cur.lastUsedAt = task.created_at || "";
+    }
+    byModelMap.set(modelKey, cur);
+  }
+  const byModel = [...byModelMap.entries()].map(([model, agg]) => ({
+    model,
+    taskCount: agg.taskCount,
+    completedCount: agg.completedCount,
+    failedCount: agg.failedCount,
+    totalCredits: Number(agg.totalCredits.toFixed(4)),
+    totalInputTokens: agg.totalInputTokens,
+    totalOutputTokens: agg.totalOutputTokens,
+    totalCacheReadTokens: agg.totalCacheReadTokens,
+    avgDurationMs: agg.taskCount > 0 ? Math.round(agg.totalDurationMs / agg.taskCount) : 0,
+    lastUsedAt: agg.lastUsedAt
+  })).sort((a, b) => b.totalCredits - a.totalCredits || b.taskCount - a.taskCount);
+  return {
+    totalTasks: tasks.length,
+    runningTasks,
+    completedTasks,
+    failedTasks,
+    totalCredits: Number(totalCredits.toFixed(4)),
+    totalInputTokens,
+    totalOutputTokens,
+    totalCacheReadTokens,
+    byModel
+  };
+}
+
+// src/antigravity/update-checker.ts
+var SAFE_SLUG_PART_RE = /^[A-Za-z0-9_.-]{1,100}$/;
+async function checkCliLatestVersion(timeoutMs = 6e3) {
+  try {
+    const res = await fetch("https://registry.npmjs.org/@tencent-ai/codebuddy-code/latest", {
+      headers: { Accept: "application/json" },
+      signal: AbortSignal.timeout(timeoutMs)
+    });
+    if (!res.ok) {
+      return { error: `npm registry returned HTTP ${res.status}` };
+    }
+    const json = await res.json();
+    if (typeof json?.version === "string" && json.version.trim()) {
+      return { latestVersion: json.version.trim() };
+    }
+    return { error: "npm registry response missing version field" };
+  } catch (err) {
+    return { error: err instanceof Error ? err.message : String(err) };
   }
 }
 function parseGithubSlug(repoUrl) {
   if (!repoUrl) return null;
-  const match = repoUrl.match(/github\.com[/:]([^/]+)\/([^/.]+)(?:\.git)?/i);
+  const match = repoUrl.match(/github\.com[/:]([^/]+)\/([^/.]+)(?:\.git)?(?:[/?#]|$)/i);
   if (!match?.[1] || !match?.[2]) return null;
-  return { owner: match[1], repo: match[2] };
+  const owner = match[1].trim();
+  const repo = match[2].trim();
+  if (!SAFE_SLUG_PART_RE.test(owner) || !SAFE_SLUG_PART_RE.test(repo)) {
+    return null;
+  }
+  return { owner, repo };
 }
 function compareSemver(current, latest) {
   if (!current || !latest) return false;
@@ -1353,9 +1387,247 @@ async function checkGithubPluginLatest(repoUrl) {
     };
   }
 }
+
+// src/antigravity/sidecar-server.ts
+var MAX_BODY_BYTES = 256 * 1024;
+var HEALTH_CACHE_TTL_MS = 6e4;
+var PROJECTS_CACHE_TTL_MS = 15e3;
+var RESERVED_KEYS2 = /* @__PURE__ */ new Set(["__proto__", "constructor", "prototype"]);
+var PRELOAD_SHIM_JS = `(function() {
+  var params = new URLSearchParams(window.location.search);
+  var boot = window.__SIDECAR_BOOT__ || {};
+  var token = params.get('token') || boot.token || '';
+  var conversationId = params.get('conversationId') || boot.conversationId || '';
+  var workspaceUris = [];
+  var wsListeners = new Set();
+  var hasOwn = Object.prototype.hasOwnProperty;
+  var SAFE_CSS_VAR_RE = /^--(?!bp-)[a-zA-Z0-9_-]+$/;
+
+  function isAllowedEventOrigin(origin) {
+    if (!origin || typeof origin !== 'string') return false;
+    if (origin === window.location.origin) return true;
+    if (/^vscode-webview:\\/\\/[a-zA-Z0-9._-]+$/i.test(origin)) return true;
+    if (/^plugin:\\/\\/[a-zA-Z0-9._-]+$/i.test(origin)) return true;
+    if (/^https?:\\/\\/(127\\.0\\.0\\.1|localhost|\\[::1\\])(:\\d+)?$/i.test(origin)) return true;
+    return false;
+  }
+
+  function resolveParentTargetOrigin() {
+    if (document.referrer) {
+      try {
+        var refOrigin = new URL(document.referrer).origin;
+        if (isAllowedEventOrigin(refOrigin)) return refOrigin;
+      } catch (_) {}
+    }
+    var ownOrigin = window.location.origin;
+    return ownOrigin && ownOrigin !== 'null' ? ownOrigin : '';
+  }
+
+  window.addEventListener('message', function(event) {
+    if (!event || !event.data || typeof event.data !== 'object') return;
+    if (event.source && event.source !== window && event.source !== window.parent) return;
+    if (!isAllowedEventOrigin(event.origin)) return;
+    if (event.data.type === 'theme-change') {
+      var payload = event.data.payload;
+      if (!payload || typeof payload !== 'object') return;
+      var vars = payload.cssVariables;
+      if (vars && typeof vars === 'object') {
+        Object.keys(vars).forEach(function(k) {
+          if (!hasOwn.call(vars, k) || !SAFE_CSS_VAR_RE.test(k)) return;
+          if (typeof vars[k] !== 'string') return;
+          document.documentElement.style.setProperty(k, vars[k]);
+        });
+      }
+      if (typeof payload.theme === 'string' && payload.theme.trim()) {
+        document.documentElement.setAttribute('data-theme', payload.theme);
+      }
+      window.dispatchEvent(new CustomEvent('agy-buddy-theme', { detail: payload }));
+    } else if (event.data.type === 'workspace-change') {
+      var wsPayload = event.data.payload;
+      var list = (wsPayload && wsPayload.workspaceUris) || [];
+      workspaceUris = Array.isArray(list) ? list.slice() : [];
+      wsListeners.forEach(function(fn) { try { fn(workspaceUris.slice()); } catch (_) {} });
+    }
+  });
+
+  function secureFetch(url, options) {
+    var init = Object.assign({}, options || {});
+    var headers = new Headers(init.headers || {});
+    if (token) headers.set('X-Sidecar-Token', token);
+    if (init.body && typeof init.body === 'string' && !headers.has('Content-Type')) {
+      headers.set('Content-Type', 'application/json');
+    }
+    init.headers = headers;
+    return window.fetch(url, init);
+  }
+
+  function createUiFallback() {
+    return {
+      toggleAuxPane: function(request) {
+        try {
+          if (window.parent && window.parent !== window) {
+            var targetOrigin = resolveParentTargetOrigin();
+            if (targetOrigin) {
+              window.parent.postMessage({ type: 'toggle-aux-pane', payload: request || {} }, targetOrigin);
+            }
+          }
+        } catch (_) {}
+      }
+    };
+  }
+
+  if (!window.sidecar) {
+    window.sidecar = {
+      conversationId: conversationId,
+      fetch: secureFetch,
+      getWorkspaceUris: function() { return Promise.resolve(workspaceUris.slice()); },
+      onWorkspaceChange: function(fn) {
+        if (typeof fn !== 'function') return function() {};
+        wsListeners.add(fn);
+        return function() { wsListeners.delete(fn); };
+      },
+      ui: createUiFallback()
+    };
+  } else {
+    var origFetch = window.sidecar.fetch ? window.sidecar.fetch.bind(window.sidecar) : window.fetch.bind(window);
+    window.sidecar.__buddyFetch = function(url, options) {
+      var init = Object.assign({}, options || {});
+      var headers = new Headers(init.headers || {});
+      if (token) headers.set('X-Sidecar-Token', token);
+      if (init.body && typeof init.body === 'string' && !headers.has('Content-Type')) {
+        headers.set('Content-Type', 'application/json');
+      }
+      init.headers = headers;
+      return origFetch(url, init);
+    };
+    if (!window.sidecar.ui) {
+      window.sidecar.ui = createUiFallback();
+    } else if (typeof window.sidecar.ui.toggleAuxPane !== 'function') {
+      window.sidecar.ui.toggleAuxPane = createUiFallback().toggleAuxPane;
+    }
+  }
+})();`;
+function resolveDefaultPluginRoot() {
+  const here = path4.dirname(fileURLToPath(import.meta.url));
+  const candidates = [
+    path4.resolve(here, ".."),
+    path4.resolve(here, "..", ".."),
+    here
+  ];
+  for (const dir of candidates) {
+    if (fs4.existsSync(path4.join(dir, "plugin.json"))) {
+      return dir;
+    }
+  }
+  return path4.resolve(here, "..");
+}
+function safeCompareTokens(candidate, expected) {
+  if (!candidate || !expected) return false;
+  const a = Buffer.from(candidate, "utf8");
+  const b = Buffer.from(expected, "utf8");
+  return a.length === b.length && timingSafeEqual(a, b);
+}
+function isLoopbackHostHeader(hostHeader) {
+  if (!hostHeader || typeof hostHeader !== "string") return false;
+  const normalized = hostHeader.trim().toLowerCase();
+  return /^(127\.0\.0\.1|localhost|\[::1\])(:\d+)?$/.test(normalized);
+}
+function isAllowedOriginHeader(originHeader) {
+  if (!originHeader) return true;
+  if (typeof originHeader !== "string") return false;
+  const trimmed = originHeader.trim();
+  if (!trimmed || trimmed.toLowerCase() === "null") return false;
+  return /^(https?:\/\/(127\.0\.0\.1|localhost|\[::1\])(:\d+)?|vscode-webview:\/\/[a-z0-9._-]+|plugin:\/\/[a-z0-9._-]+)$/i.test(
+    trimmed
+  );
+}
+function injectBootIntoHtml(rawHtml, payload, cspNonce) {
+  const bootJson = JSON.stringify(payload).replace(/</g, "\\u003c");
+  const bootScript = `<script nonce="${cspNonce}">window.__SIDECAR_BOOT__=${bootJson};</script>`;
+  const preloadRe = /<script\b[^>]*\bsrc=(["'])\/preload\.js\1[^>]*>/i;
+  let html;
+  if (preloadRe.test(rawHtml)) {
+    html = rawHtml.replace(preloadRe, (match) => `${bootScript}
+  ${match}`);
+  } else if (rawHtml.includes("</head>")) {
+    html = rawHtml.replace("</head>", `${bootScript}
+</head>`);
+  } else {
+    html = `${bootScript}
+${rawHtml}`;
+  }
+  html = html.replace(/<script(?![^>]*\bnonce=)/gi, `<script nonce="${cspNonce}"`);
+  return html;
+}
+function sendJson(res, status, payload) {
+  res.writeHead(status, {
+    "Content-Type": "application/json; charset=utf-8",
+    "Cache-Control": "no-store",
+    "X-Content-Type-Options": "nosniff",
+    "Referrer-Policy": "no-referrer"
+  });
+  res.end(JSON.stringify(payload));
+}
+var BadRequestError = class extends Error {
+};
+async function readJsonBody(req) {
+  return new Promise((resolve, reject) => {
+    let size = 0;
+    const chunks = [];
+    req.on("data", (chunk) => {
+      size += chunk.length;
+      if (size > MAX_BODY_BYTES) {
+        reject(new BadRequestError("Request body too large"));
+        req.destroy();
+        return;
+      }
+      chunks.push(chunk);
+    });
+    req.on("end", () => {
+      const raw = Buffer.concat(chunks).toString("utf8").trim();
+      if (!raw) {
+        resolve({});
+        return;
+      }
+      try {
+        const parsed = JSON.parse(raw);
+        resolve(
+          parsed && typeof parsed === "object" && !Array.isArray(parsed) ? parsed : {}
+        );
+      } catch {
+        reject(new BadRequestError("Invalid JSON body"));
+      }
+    });
+    req.on("error", reject);
+  });
+}
+function readPluginManifest(pluginRoot) {
+  try {
+    const manifestPath = path4.join(pluginRoot, "plugin.json");
+    if (!fs4.existsSync(manifestPath)) return { version: "0.3.0" };
+    const parsed = JSON.parse(fs4.readFileSync(manifestPath, "utf8"));
+    const version = typeof parsed.version === "string" && parsed.version.trim() ? parsed.version.trim() : "0.3.0";
+    let repositoryUrl;
+    if (typeof parsed.repository === "string" && parsed.repository.trim()) {
+      repositoryUrl = parsed.repository.trim();
+    } else if (parsed.repository && typeof parsed.repository === "object" && typeof parsed.repository.url === "string") {
+      repositoryUrl = String(parsed.repository.url).trim();
+    }
+    return { version, repositoryUrl };
+  } catch {
+    return { version: "0.3.0" };
+  }
+}
 function normalizeFsPath(p) {
   const trimmed = p.trim();
   return process.platform === "win32" ? trimmed.toLowerCase() : trimmed;
+}
+function isExistingDirectory(dirPath) {
+  try {
+    return fs4.statSync(dirPath).isDirectory();
+  } catch {
+    return false;
+  }
 }
 async function createWorkbuddySidecarServer(options = {}) {
   const pluginRoot = options.pluginRoot ?? resolveDefaultPluginRoot();
@@ -1379,7 +1651,12 @@ async function createWorkbuddySidecarServer(options = {}) {
     if (!forceRefresh && !probeAuth && cachedHealth && now - cachedHealth.fetchedAt < HEALTH_CACHE_TTL_MS) {
       return cachedHealth.value;
     }
-    const fresh = await checkCodebuddyHealth({ probeAuth, dataDir });
+    const prefs = loadPrefs(dataDir);
+    const fresh = await checkCodebuddyHealth({
+      probeAuth,
+      defaultModel: prefs.defaultModel,
+      dashboardUri: "sidecar://agy-buddy/dashboard/"
+    });
     cachedHealth = { value: fresh, fetchedAt: Date.now() };
     return fresh;
   }
@@ -1405,7 +1682,7 @@ async function createWorkbuddySidecarServer(options = {}) {
     const localProjects = getProjects(forceRefresh);
     const pinnedWithExistence = prefs.pinnedProjects.map((proj) => ({
       ...proj,
-      exists: fs4.existsSync(proj.path)
+      exists: isExistingDirectory(proj.path)
     }));
     return {
       pluginVersion: manifest.version,
@@ -1425,7 +1702,7 @@ async function createWorkbuddySidecarServer(options = {}) {
       generatedAt: (/* @__PURE__ */ new Date()).toISOString()
     };
   }
-  function verifyMutationAuth(req) {
+  function verifyApiAuth(req) {
     if (!isAllowedOriginHeader(req.headers.origin)) {
       return { ok: false, status: 403, error: "Forbidden: disallowed Origin header" };
     }
@@ -1438,6 +1715,10 @@ async function createWorkbuddySidecarServer(options = {}) {
   }
   const server = http.createServer(async (req, res) => {
     try {
+      if (!isLoopbackHostHeader(req.headers.host)) {
+        sendJson(res, 403, { ok: false, error: "Forbidden: non-loopback Host header" });
+        return;
+      }
       const urlObj = new URL(req.url || "/", "http://127.0.0.1");
       const pathname = urlObj.pathname;
       const method = (req.method || "GET").toUpperCase();
@@ -1449,12 +1730,18 @@ async function createWorkbuddySidecarServer(options = {}) {
       if (method === "GET" && pathname === "/preload.js") {
         res.writeHead(200, {
           "Content-Type": "text/javascript; charset=utf-8",
-          "Cache-Control": "no-store"
+          "Cache-Control": "no-store",
+          "X-Content-Type-Options": "nosniff",
+          "Referrer-Policy": "no-referrer"
         });
         res.end(PRELOAD_SHIM_JS);
         return;
       }
       if (method === "GET" && (pathname === "/" || pathname === "/index.html")) {
+        if (req.headers["sec-fetch-site"] === "cross-site" || !isAllowedOriginHeader(req.headers.origin)) {
+          sendJson(res, 403, { ok: false, error: "Forbidden: disallowed cross-site navigation" });
+          return;
+        }
         const manifest = readPluginManifest(pluginRoot);
         const rawHtml = fs4.existsSync(htmlPath) ? fs4.readFileSync(htmlPath, "utf8") : "<!doctype html><html><body><div>Missing sidecars/dashboard/index.html</div></body></html>";
         const convId = urlObj.searchParams.get("conversationId") || "";
@@ -1464,31 +1751,39 @@ async function createWorkbuddySidecarServer(options = {}) {
           (tk) => tk && validTokens.some((expected) => safeCompareTokens(tk, expected))
         ) || "";
         const bootToken = hostEnvToken || verifiedReqTok || generatedToken;
+        const cspNonce = crypto.randomBytes(16).toString("base64");
         res.writeHead(200, {
           "Content-Type": "text/html; charset=utf-8",
-          "Cache-Control": "no-store"
+          "Cache-Control": "no-store",
+          "X-Content-Type-Options": "nosniff",
+          "Referrer-Policy": "no-referrer",
+          "Content-Security-Policy": `default-src 'none'; script-src 'self' 'nonce-${cspNonce}'; style-src 'self' 'unsafe-inline'; connect-src 'self'; img-src 'self' data:; font-src 'self' data:; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'self' vscode-webview: plugin: http://127.0.0.1:* http://localhost:*;`
         });
         res.end(
-          injectBootIntoHtml(rawHtml, {
-            token: bootToken,
-            conversationId: convId,
-            pluginVersion: manifest.version
-          })
+          injectBootIntoHtml(
+            rawHtml,
+            {
+              token: bootToken,
+              conversationId: convId,
+              pluginVersion: manifest.version
+            },
+            cspNonce
+          )
         );
         return;
+      }
+      if (pathname.startsWith("/api/")) {
+        const auth = verifyApiAuth(req);
+        if (!auth.ok) {
+          sendJson(res, auth.status, { ok: false, error: auth.error });
+          return;
+        }
       }
       if (method === "GET" && pathname === "/api/overview") {
         const forceRefresh = urlObj.searchParams.get("refresh") === "1";
         const overview = await buildOverview({ forceRefresh });
         sendJson(res, 200, overview);
         return;
-      }
-      if (method === "POST" || method === "DELETE") {
-        const auth = verifyMutationAuth(req);
-        if (!auth.ok) {
-          sendJson(res, auth.status, { ok: false, error: auth.error });
-          return;
-        }
       }
       if (method === "POST" && pathname === "/api/refresh") {
         const body = await readJsonBody(req);
@@ -1499,7 +1794,13 @@ async function createWorkbuddySidecarServer(options = {}) {
       }
       const cancelMatch = pathname.match(/^\/api\/tasks\/([^/]+)\/cancel$/);
       if (method === "POST" && cancelMatch?.[1]) {
-        const taskId = decodeURIComponent(cancelMatch[1]);
+        let taskId;
+        try {
+          taskId = decodeURIComponent(cancelMatch[1]);
+        } catch {
+          sendJson(res, 400, { ok: false, error: "Invalid task id encoding" });
+          return;
+        }
         const tasks = reconcileStaleRunningTasks(dataDir);
         const existing = tasks.find((t) => t.task_id === taskId);
         if (!existing) {
@@ -1533,8 +1834,9 @@ async function createWorkbuddySidecarServer(options = {}) {
           patch.defaultModel = typeof body.defaultModel === "string" ? body.defaultModel : "";
         }
         if (body.modelNotes && typeof body.modelNotes === "object" && !Array.isArray(body.modelNotes)) {
-          const cleanNotes = {};
+          const cleanNotes = /* @__PURE__ */ Object.create(null);
           for (const [k, v] of Object.entries(body.modelNotes)) {
+            if (RESERVED_KEYS2.has(k)) continue;
             if (typeof v === "string" && v.trim()) {
               cleanNotes[k] = v.trim();
             }
@@ -1543,7 +1845,9 @@ async function createWorkbuddySidecarServer(options = {}) {
         }
         if (Array.isArray(body.pinnedProjects)) {
           patch.pinnedProjects = body.pinnedProjects.filter(
-            (p) => Boolean(p && typeof p === "object" && typeof p.path === "string")
+            (p) => Boolean(
+              p && typeof p === "object" && typeof p.path === "string" && p.path.trim()
+            )
           ).map((p) => ({
             path: p.path.trim(),
             ...typeof p.label === "string" && p.label.trim() ? { label: p.label.trim() } : {},
@@ -1578,12 +1882,12 @@ async function createWorkbuddySidecarServer(options = {}) {
         const updatedPrefs = savePrefs({ pinnedProjects: nextList }, dataDir);
         sendJson(res, 200, {
           ok: true,
-          exists: fs4.existsSync(rawPath),
+          exists: isExistingDirectory(rawPath),
           prefs: {
             ...updatedPrefs,
             pinnedProjects: updatedPrefs.pinnedProjects.map((p) => ({
               ...p,
-              exists: fs4.existsSync(p.path)
+              exists: isExistingDirectory(p.path)
             }))
           }
         });
@@ -1616,7 +1920,7 @@ async function createWorkbuddySidecarServer(options = {}) {
             ...updatedPrefs,
             pinnedProjects: updatedPrefs.pinnedProjects.map((p) => ({
               ...p,
-              exists: fs4.existsSync(p.path)
+              exists: isExistingDirectory(p.path)
             }))
           }
         });
@@ -1652,8 +1956,11 @@ async function createWorkbuddySidecarServer(options = {}) {
       }
       sendJson(res, 404, { ok: false, error: `Not found: ${method} ${pathname}` });
     } catch (err) {
-      const message = err instanceof Error ? err.message : String(err);
-      sendJson(res, 500, { ok: false, error: message });
+      if (err instanceof BadRequestError) {
+        sendJson(res, 400, { ok: false, error: err.message });
+        return;
+      }
+      sendJson(res, 500, { ok: false, error: "Internal server error" });
     }
   });
   await new Promise((resolve, reject) => {

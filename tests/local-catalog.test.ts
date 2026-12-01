@@ -8,7 +8,7 @@ import {
   parseCreditMultiplier,
   readDynamicModelCatalog,
   readLocalCodebuddyProjects,
-} from '../src/local-catalog.js';
+} from '../src/core/local-catalog.js';
 
 test('parseCreditMultiplier extracts numeric multipliers across official formats', () => {
   assert.equal(parseCreditMultiplier('x0.00 credits'), 0);

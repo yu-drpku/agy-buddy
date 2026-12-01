@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { CodebuddyStreamParser } from '../src/stream-parser.js';
+import { CodebuddyStreamParser } from '../src/core/stream-parser.js';
 
 test('CodebuddyStreamParser parses split NDJSON chunks, tool activities, usage, credits, and final result', () => {
   const parser = new CodebuddyStreamParser();

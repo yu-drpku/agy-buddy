@@ -6,7 +6,7 @@ import {
   READONLY_DISALLOWED_TOOLS,
   READONLY_TOOLS,
   WRITE_DISALLOWED_TOOLS,
-} from '../src/args-builder.js';
+} from '../src/core/args-builder.js';
 
 function getFlagValue(args: string[], flag: string): string | undefined {
   const idx = args.indexOf(flag);
@@ -71,4 +71,11 @@ test('buildCodebuddyArgs passes optional flags and keeps prompt out of argv', ()
   assert.ok(appendVal?.includes(HEADLESS_SYSTEM_APPEND));
   assert.ok(appendVal?.includes('Only inspect src/'));
   assert.ok(!args.includes('SECRET_PROMPT'));
+});
+
+test('buildCodebuddyArgs rejects flag-injection and control characters in identifiers', () => {
+  assert.throws(() => buildCodebuddyArgs({ model: '--malicious-flag' }));
+  assert.throws(() => buildCodebuddyArgs({ sessionId: '-evil' }));
+  assert.throws(() => buildCodebuddyArgs({ addDirs: ['-bad-dir'] }));
+  assert.throws(() => buildCodebuddyArgs({ appendSystemPrompt: 'line1\nline2' }));
 });

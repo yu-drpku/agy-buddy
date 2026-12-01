@@ -5,8 +5,14 @@ import {
   buildCodebuddyArgs,
   type EffortLevel,
   type WorkbuddyMode,
-} from './args-builder.js';
-import { resolveCodebuddyExecutable } from './codebuddy-cli.js';
+} from '../core/args-builder.js';
+import {
+  assertArgsSafeForExecutable,
+  resolveCodebuddyExecutable,
+} from '../core/codebuddy-cli.js';
+import { buildSafeChildEnv } from '../core/env-filter.js';
+import { boundResultText, type BoundedResultOutput } from '../core/result-spill.js';
+import { CodebuddyStreamParser, type ActivityEntry } from '../core/stream-parser.js';
 import {
   consumeCancelFlag,
   killPidTree,
@@ -18,7 +24,6 @@ import {
   type PersistedTaskStatus,
   type TaskUsage,
 } from './shared-store.js';
-import { CodebuddyStreamParser, type ActivityEntry } from './stream-parser.js';
 
 export type TaskStatus = PersistedTaskStatus;
 
@@ -52,6 +57,7 @@ export interface TaskView {
   recent_activities: ActivityEntry[];
   latest_text_preview?: string;
   result?: string;
+  spill_path?: string;
   permission_denials?: unknown[];
   exit_code?: number | null;
   error?: string;
@@ -85,6 +91,7 @@ interface ManagedTask {
   error?: string;
   stderrTail: string;
   parser: CodebuddyStreamParser;
+  cachedBoundedResult?: BoundedResultOutput;
   child?: ChildProcessWithoutNullStreams;
   timeoutTimer?: NodeJS.Timeout;
   killFallbackTimer?: NodeJS.Timeout;
@@ -146,6 +153,7 @@ function persistedToTaskView(record: PersistedTaskRecord): TaskView {
       ? { latest_text_preview: record.latest_text_preview }
       : {}),
     ...(!isRunning && record.result !== undefined ? { result: record.result } : {}),
+    ...(!isRunning && record.spill_path ? { spill_path: record.spill_path } : {}),
     ...(record.permission_denials?.length
       ? { permission_denials: record.permission_denials }
       : {}),
@@ -179,6 +187,22 @@ export class TaskManager {
       throw new Error(`cwd 不是有效的目录: ${input.cwd}`);
     }
 
+    if (input.addDirs?.length) {
+      for (const dir of input.addDirs) {
+        const cleaned = typeof dir === 'string' ? dir.trim() : '';
+        if (!cleaned) continue;
+        let dirStat: fs.Stats;
+        try {
+          dirStat = fs.statSync(cleaned);
+        } catch {
+          throw new Error(`add_dirs 目录不存在或无法访问: ${cleaned}`);
+        }
+        if (!dirStat.isDirectory()) {
+          throw new Error(`add_dirs 不是有效目录: ${cleaned}`);
+        }
+      }
+    }
+
     const executable = resolveCodebuddyExecutable();
     if (!executable) {
       throw new Error(
@@ -199,6 +223,19 @@ export class TaskManager {
     );
     const waitSeconds = clamp(input.waitSeconds ?? 0, 0, MAX_WAIT_SECONDS);
 
+    const cliArgs = buildCodebuddyArgs({
+      mode,
+      sessionId: input.sessionId,
+      model: effectiveModel,
+      fallbackModel: input.fallbackModel,
+      effort: input.effort,
+      maxTurns: input.maxTurns,
+      addDirs: input.addDirs,
+      appendSystemPrompt: input.appendSystemPrompt,
+      noSessionPersistence: input.noSessionPersistence,
+    });
+    assertArgsSafeForExecutable(executable, cliArgs);
+
     const task: ManagedTask = {
       id: taskId,
       status: 'running',
@@ -216,24 +253,12 @@ export class TaskManager {
     };
     this.tasks.set(taskId, task);
 
-    const cliArgs = buildCodebuddyArgs({
-      mode,
-      sessionId: input.sessionId,
-      model: effectiveModel,
-      fallbackModel: input.fallbackModel,
-      effort: input.effort,
-      maxTurns: input.maxTurns,
-      addDirs: input.addDirs,
-      appendSystemPrompt: input.appendSystemPrompt,
-      noSessionPersistence: input.noSessionPersistence,
-    });
-
     const child = spawn(executable.command, [...executable.prefixArgs, ...cliArgs], {
       cwd: input.cwd,
       stdio: ['pipe', 'pipe', 'pipe'],
       shell: false,
       windowsHide: true,
-      env: process.env,
+      env: buildSafeChildEnv(),
     });
     task.child = child;
     this.persistTask(task);
@@ -500,6 +525,15 @@ export class TaskManager {
     }
   }
 
+  private getTerminalBoundedResult(task: ManagedTask, rawResult: string): BoundedResultOutput {
+    if (task.cachedBoundedResult && task.cachedBoundedResult.fullLength === rawResult.length) {
+      return task.cachedBoundedResult;
+    }
+    const bounded = boundResultText(rawResult, task.id);
+    task.cachedBoundedResult = bounded;
+    return bounded;
+  }
+
   private persistTask(task: ManagedTask): void {
     try {
       upsertTaskRecord(this.toPersistedRecord(task), this.dataDir);
@@ -512,7 +546,8 @@ export class TaskManager {
     const snap = task.parser.getSnapshot();
     const isRunning = task.status === 'running';
     const isFailure = !isRunning && task.status !== 'completed';
-    const resultText = snap.finalResult?.resultText || snap.latestAssistantText || '';
+    const rawResult = snap.finalResult?.resultText || snap.latestAssistantText || '';
+    const bounded = !isRunning ? this.getTerminalBoundedResult(task, rawResult) : undefined;
     const nowIso = new Date().toISOString();
 
     return {
@@ -537,7 +572,8 @@ export class TaskManager {
       ...(isRunning && snap.latestAssistantText
         ? { latest_text_preview: normalizePreview(snap.latestAssistantText, 400) }
         : {}),
-      ...(!isRunning ? { result: resultText } : {}),
+      ...(!isRunning && bounded ? { result: bounded.text } : {}),
+      ...(!isRunning && bounded?.spillPath ? { spill_path: bounded.spillPath } : {}),
       ...(snap.finalResult?.permissionDenials?.length
         ? { permission_denials: snap.finalResult.permissionDenials }
         : {}),
@@ -551,7 +587,8 @@ export class TaskManager {
     const snap = task.parser.getSnapshot();
     const isRunning = task.status === 'running';
     const isFailure = task.status !== 'running' && task.status !== 'completed';
-    const resultText = snap.finalResult?.resultText || snap.latestAssistantText || '';
+    const rawResult = snap.finalResult?.resultText || snap.latestAssistantText || '';
+    const bounded = !isRunning ? this.getTerminalBoundedResult(task, rawResult) : undefined;
 
     return {
       task_id: task.id,
@@ -568,7 +605,8 @@ export class TaskManager {
       ...(isRunning && snap.latestAssistantText
         ? { latest_text_preview: normalizePreview(snap.latestAssistantText, 400) }
         : {}),
-      ...(!isRunning ? { result: resultText } : {}),
+      ...(!isRunning && bounded ? { result: bounded.text } : {}),
+      ...(!isRunning && bounded?.spillPath ? { spill_path: bounded.spillPath } : {}),
       ...(snap.finalResult?.permissionDenials?.length
         ? { permission_denials: snap.finalResult.permissionDenials }
         : {}),

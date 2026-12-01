@@ -4,15 +4,14 @@ import http, { type IncomingMessage, type ServerResponse } from 'node:http';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
-  checkCliLatestVersion,
   checkCodebuddyHealth,
   type HealthCheckResult,
-} from './codebuddy-cli.js';
+} from '../core/codebuddy-cli.js';
 import {
   readDynamicModelCatalog,
   readLocalCodebuddyProjects,
   type LocalProjectsSnapshot,
-} from './local-catalog.js';
+} from '../core/local-catalog.js';
 import {
   clearFinishedTasks,
   computeModelUsageStats,
@@ -27,6 +26,11 @@ import {
   type PersistedTaskRecord,
   type PinnedProject,
 } from './shared-store.js';
+import {
+  checkCliLatestVersion,
+  checkGithubPluginLatest,
+  compareSemver,
+} from './update-checker.js';
 
 export interface SidecarServerOptions {
   port?: number;
@@ -48,6 +52,7 @@ export interface SidecarServerInstance {
 const MAX_BODY_BYTES = 256 * 1024;
 const HEALTH_CACHE_TTL_MS = 60_000;
 const PROJECTS_CACHE_TTL_MS = 15_000;
+const RESERVED_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
 
 const PRELOAD_SHIM_JS = `(function() {
   var params = new URLSearchParams(window.location.search);
@@ -56,20 +61,51 @@ const PRELOAD_SHIM_JS = `(function() {
   var conversationId = params.get('conversationId') || boot.conversationId || '';
   var workspaceUris = [];
   var wsListeners = new Set();
+  var hasOwn = Object.prototype.hasOwnProperty;
+  var SAFE_CSS_VAR_RE = /^--(?!bp-)[a-zA-Z0-9_-]+$/;
+
+  function isAllowedEventOrigin(origin) {
+    if (!origin || typeof origin !== 'string') return false;
+    if (origin === window.location.origin) return true;
+    if (/^vscode-webview:\\/\\/[a-zA-Z0-9._-]+$/i.test(origin)) return true;
+    if (/^plugin:\\/\\/[a-zA-Z0-9._-]+$/i.test(origin)) return true;
+    if (/^https?:\\/\\/(127\\.0\\.0\\.1|localhost|\\[::1\\])(:\\d+)?$/i.test(origin)) return true;
+    return false;
+  }
+
+  function resolveParentTargetOrigin() {
+    if (document.referrer) {
+      try {
+        var refOrigin = new URL(document.referrer).origin;
+        if (isAllowedEventOrigin(refOrigin)) return refOrigin;
+      } catch (_) {}
+    }
+    var ownOrigin = window.location.origin;
+    return ownOrigin && ownOrigin !== 'null' ? ownOrigin : '';
+  }
 
   window.addEventListener('message', function(event) {
-    if (!event.data || typeof event.data !== 'object') return;
+    if (!event || !event.data || typeof event.data !== 'object') return;
+    if (event.source && event.source !== window && event.source !== window.parent) return;
+    if (!isAllowedEventOrigin(event.origin)) return;
     if (event.data.type === 'theme-change') {
-      var vars = (event.data.payload && event.data.payload.cssVariables) || {};
-      Object.keys(vars).forEach(function(k) {
-        document.documentElement.style.setProperty(k, vars[k]);
-      });
-      if (event.data.payload && event.data.payload.theme) {
-        document.documentElement.setAttribute('data-theme', event.data.payload.theme);
+      var payload = event.data.payload;
+      if (!payload || typeof payload !== 'object') return;
+      var vars = payload.cssVariables;
+      if (vars && typeof vars === 'object') {
+        Object.keys(vars).forEach(function(k) {
+          if (!hasOwn.call(vars, k) || !SAFE_CSS_VAR_RE.test(k)) return;
+          if (typeof vars[k] !== 'string') return;
+          document.documentElement.style.setProperty(k, vars[k]);
+        });
       }
-      window.dispatchEvent(new CustomEvent('agy-buddy-theme', { detail: event.data.payload || {} }));
+      if (typeof payload.theme === 'string' && payload.theme.trim()) {
+        document.documentElement.setAttribute('data-theme', payload.theme);
+      }
+      window.dispatchEvent(new CustomEvent('agy-buddy-theme', { detail: payload }));
     } else if (event.data.type === 'workspace-change') {
-      var list = (event.data.payload && event.data.payload.workspaceUris) || [];
+      var wsPayload = event.data.payload;
+      var list = (wsPayload && wsPayload.workspaceUris) || [];
       workspaceUris = Array.isArray(list) ? list.slice() : [];
       wsListeners.forEach(function(fn) { try { fn(workspaceUris.slice()); } catch (_) {} });
     }
@@ -91,7 +127,10 @@ const PRELOAD_SHIM_JS = `(function() {
       toggleAuxPane: function(request) {
         try {
           if (window.parent && window.parent !== window) {
-            window.parent.postMessage({ type: 'toggle-aux-pane', payload: request || {} }, '*');
+            var targetOrigin = resolveParentTargetOrigin();
+            if (targetOrigin) {
+              window.parent.postMessage({ type: 'toggle-aux-pane', payload: request || {} }, targetOrigin);
+            }
           }
         } catch (_) {}
       }
@@ -152,28 +191,29 @@ function safeCompareTokens(candidate: string, expected: string): boolean {
   return a.length === b.length && timingSafeEqual(a, b);
 }
 
+function isLoopbackHostHeader(hostHeader: string | undefined): boolean {
+  if (!hostHeader || typeof hostHeader !== 'string') return false;
+  const normalized = hostHeader.trim().toLowerCase();
+  return /^(127\.0\.0\.1|localhost|\[::1\])(:\d+)?$/.test(normalized);
+}
+
 function isAllowedOriginHeader(originHeader: string | undefined): boolean {
-  if (!originHeader || originHeader === 'null') return true;
-  const orig = String(originHeader).trim().toLowerCase();
-  if (orig.startsWith('vscode-webview://')) return true;
-  if (orig.startsWith('plugin://')) return true;
-  try {
-    const parsed = new URL(orig);
-    return (
-      (parsed.protocol === 'http:' || parsed.protocol === 'https:') &&
-      (parsed.hostname === '127.0.0.1' || parsed.hostname === 'localhost')
-    );
-  } catch {
-    return false;
-  }
+  if (!originHeader) return true;
+  if (typeof originHeader !== 'string') return false;
+  const trimmed = originHeader.trim();
+  if (!trimmed || trimmed.toLowerCase() === 'null') return false;
+  return /^(https?:\/\/(127\.0\.0\.1|localhost|\[::1\])(:\d+)?|vscode-webview:\/\/[a-z0-9._-]+|plugin:\/\/[a-z0-9._-]+)$/i.test(
+    trimmed,
+  );
 }
 
 function injectBootIntoHtml(
   rawHtml: string,
   payload: { token: string; conversationId: string; pluginVersion: string },
+  cspNonce: string,
 ): string {
   const bootJson = JSON.stringify(payload).replace(/</g, '\\u003c');
-  const bootScript = `<script>window.__SIDECAR_BOOT__=${bootJson};</script>`;
+  const bootScript = `<script nonce="${cspNonce}">window.__SIDECAR_BOOT__=${bootJson};</script>`;
   const preloadRe = /<script\b[^>]*\bsrc=(["'])\/preload\.js\1[^>]*>/i;
   let html: string;
   if (preloadRe.test(rawHtml)) {
@@ -183,12 +223,7 @@ function injectBootIntoHtml(
   } else {
     html = `${bootScript}\n${rawHtml}`;
   }
-  if (payload.token) {
-    html = html.replace(
-      /src=(["'])\/preload\.js\1/g,
-      `src=$1/preload.js?token=${encodeURIComponent(payload.token)}$1`,
-    );
-  }
+  html = html.replace(/<script(?![^>]*\bnonce=)/gi, `<script nonce="${cspNonce}"`);
   return html;
 }
 
@@ -197,9 +232,12 @@ function sendJson(res: ServerResponse, status: number, payload: unknown): void {
     'Content-Type': 'application/json; charset=utf-8',
     'Cache-Control': 'no-store',
     'X-Content-Type-Options': 'nosniff',
+    'Referrer-Policy': 'no-referrer',
   });
   res.end(JSON.stringify(payload));
 }
+
+class BadRequestError extends Error {}
 
 async function readJsonBody(req: IncomingMessage): Promise<Record<string, unknown>> {
   return new Promise((resolve, reject) => {
@@ -208,7 +246,7 @@ async function readJsonBody(req: IncomingMessage): Promise<Record<string, unknow
     req.on('data', (chunk: Buffer) => {
       size += chunk.length;
       if (size > MAX_BODY_BYTES) {
-        reject(new Error('Request body too large'));
+        reject(new BadRequestError('Request body too large'));
         req.destroy();
         return;
       }
@@ -228,7 +266,7 @@ async function readJsonBody(req: IncomingMessage): Promise<Record<string, unknow
             : {},
         );
       } catch {
-        reject(new Error('Invalid JSON body'));
+        reject(new BadRequestError('Invalid JSON body'));
       }
     });
     req.on('error', reject);
@@ -266,98 +304,21 @@ function readPluginManifest(pluginRoot: string): {
   }
 }
 
-function parseGithubSlug(repoUrl?: string): { owner: string; repo: string } | null {
-  if (!repoUrl) return null;
-  const match = repoUrl.match(/github\.com[/:]([^/]+)\/([^/.]+)(?:\.git)?/i);
-  if (!match?.[1] || !match?.[2]) return null;
-  return { owner: match[1], repo: match[2] };
-}
-
-function compareSemver(current?: string, latest?: string): boolean {
-  if (!current || !latest) return false;
-  const parse = (v: string) =>
-    v
-      .replace(/^v/i, '')
-      .split('-')[0]
-      .split('.')
-      .map((n) => Number.parseInt(n, 10) || 0);
-  const a = parse(current);
-  const b = parse(latest);
-  const len = Math.max(a.length, b.length);
-  for (let i = 0; i < len; i += 1) {
-    const av = a[i] ?? 0;
-    const bv = b[i] ?? 0;
-    if (bv > av) return true;
-    if (bv < av) return false;
-  }
-  return false;
-}
-
-async function checkGithubPluginLatest(repoUrl?: string): Promise<{
-  githubConfigured: boolean;
-  repository?: string;
-  latestVersion?: string;
-  releaseUrl?: string;
-  error?: string;
-}> {
-  const slug = parseGithubSlug(repoUrl);
-  if (!slug) {
-    return { githubConfigured: false };
-  }
-  const repoFull = `${slug.owner}/${slug.repo}`;
-  try {
-    const relRes = await fetch(
-      `https://api.github.com/repos/${slug.owner}/${slug.repo}/releases/latest`,
-      {
-        headers: { Accept: 'application/vnd.github+json', 'User-Agent': 'agy-buddy' },
-        signal: AbortSignal.timeout(6000),
-      },
-    );
-    if (relRes.ok) {
-      const json = (await relRes.json()) as { tag_name?: string; html_url?: string };
-      return {
-        githubConfigured: true,
-        repository: repoFull,
-        latestVersion: json.tag_name?.replace(/^v/i, ''),
-        releaseUrl: json.html_url,
-      };
-    }
-    const tagsRes = await fetch(
-      `https://api.github.com/repos/${slug.owner}/${slug.repo}/tags?per_page=1`,
-      {
-        headers: { Accept: 'application/vnd.github+json', 'User-Agent': 'agy-buddy' },
-        signal: AbortSignal.timeout(6000),
-      },
-    );
-    if (tagsRes.ok) {
-      const tags = (await tagsRes.json()) as Array<{ name?: string }>;
-      return {
-        githubConfigured: true,
-        repository: repoFull,
-        latestVersion: tags[0]?.name?.replace(/^v/i, ''),
-      };
-    }
-    return {
-      githubConfigured: true,
-      repository: repoFull,
-      error: `GitHub API returned HTTP ${relRes.status}`,
-    };
-  } catch (err) {
-    return {
-      githubConfigured: true,
-      repository: repoFull,
-      error: err instanceof Error ? err.message : String(err),
-    };
-  }
-}
-
 function normalizeFsPath(p: string): string {
   const trimmed = p.trim();
   return process.platform === 'win32' ? trimmed.toLowerCase() : trimmed;
 }
 
+function isExistingDirectory(dirPath: string): boolean {
+  try {
+    return fs.statSync(dirPath).isDirectory();
+  } catch {
+    return false;
+  }
+}
+
 /**
- * Creates and starts the loopback Sidecar HTTP server powering AGY WorkBuddy's right-sidebar UI.
+ * Creates and starts the loopback Sidecar HTTP server powering AGY Buddy's right-sidebar UI.
  */
 export async function createWorkbuddySidecarServer(
   options: SidecarServerOptions = {},
@@ -396,7 +357,12 @@ export async function createWorkbuddySidecarServer(
     if (!forceRefresh && !probeAuth && cachedHealth && now - cachedHealth.fetchedAt < HEALTH_CACHE_TTL_MS) {
       return cachedHealth.value;
     }
-    const fresh = await checkCodebuddyHealth({ probeAuth, dataDir });
+    const prefs = loadPrefs(dataDir);
+    const fresh = await checkCodebuddyHealth({
+      probeAuth,
+      defaultModel: prefs.defaultModel,
+      dashboardUri: 'sidecar://agy-buddy/dashboard/',
+    });
     cachedHealth = { value: fresh, fetchedAt: Date.now() };
     return fresh;
   }
@@ -425,7 +391,7 @@ export async function createWorkbuddySidecarServer(
 
     const pinnedWithExistence = prefs.pinnedProjects.map((proj) => ({
       ...proj,
-      exists: fs.existsSync(proj.path),
+      exists: isExistingDirectory(proj.path),
     }));
 
     return {
@@ -447,7 +413,7 @@ export async function createWorkbuddySidecarServer(
     };
   }
 
-  function verifyMutationAuth(req: IncomingMessage): { ok: true } | { ok: false; status: number; error: string } {
+  function verifyApiAuth(req: IncomingMessage): { ok: true } | { ok: false; status: number; error: string } {
     if (!isAllowedOriginHeader(req.headers.origin)) {
       return { ok: false, status: 403, error: 'Forbidden: disallowed Origin header' };
     }
@@ -464,6 +430,11 @@ export async function createWorkbuddySidecarServer(
 
   const server = http.createServer(async (req, res) => {
     try {
+      if (!isLoopbackHostHeader(req.headers.host)) {
+        sendJson(res, 403, { ok: false, error: 'Forbidden: non-loopback Host header' });
+        return;
+      }
+
       const urlObj = new URL(req.url || '/', 'http://127.0.0.1');
       const pathname = urlObj.pathname;
       const method = (req.method || 'GET').toUpperCase();
@@ -478,12 +449,18 @@ export async function createWorkbuddySidecarServer(
         res.writeHead(200, {
           'Content-Type': 'text/javascript; charset=utf-8',
           'Cache-Control': 'no-store',
+          'X-Content-Type-Options': 'nosniff',
+          'Referrer-Policy': 'no-referrer',
         });
         res.end(PRELOAD_SHIM_JS);
         return;
       }
 
       if (method === 'GET' && (pathname === '/' || pathname === '/index.html')) {
+        if (req.headers['sec-fetch-site'] === 'cross-site' || !isAllowedOriginHeader(req.headers.origin)) {
+          sendJson(res, 403, { ok: false, error: 'Forbidden: disallowed cross-site navigation' });
+          return;
+        }
         const manifest = readPluginManifest(pluginRoot);
         const rawHtml = fs.existsSync(htmlPath)
           ? fs.readFileSync(htmlPath, 'utf8')
@@ -499,18 +476,35 @@ export async function createWorkbuddySidecarServer(
             (tk) => tk && validTokens.some((expected) => safeCompareTokens(tk, expected)),
           ) || '';
         const bootToken = hostEnvToken || verifiedReqTok || generatedToken;
+        const cspNonce = crypto.randomBytes(16).toString('base64');
         res.writeHead(200, {
           'Content-Type': 'text/html; charset=utf-8',
           'Cache-Control': 'no-store',
+          'X-Content-Type-Options': 'nosniff',
+          'Referrer-Policy': 'no-referrer',
+          'Content-Security-Policy':
+            `default-src 'none'; script-src 'self' 'nonce-${cspNonce}'; style-src 'self' 'unsafe-inline'; connect-src 'self'; img-src 'self' data:; font-src 'self' data:; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'self' vscode-webview: plugin: http://127.0.0.1:* http://localhost:*;`,
         });
         res.end(
-          injectBootIntoHtml(rawHtml, {
-            token: bootToken,
-            conversationId: convId,
-            pluginVersion: manifest.version,
-          }),
+          injectBootIntoHtml(
+            rawHtml,
+            {
+              token: bootToken,
+              conversationId: convId,
+              pluginVersion: manifest.version,
+            },
+            cspNonce,
+          ),
         );
         return;
+      }
+
+      if (pathname.startsWith('/api/')) {
+        const auth = verifyApiAuth(req);
+        if (!auth.ok) {
+          sendJson(res, auth.status, { ok: false, error: auth.error });
+          return;
+        }
       }
 
       if (method === 'GET' && pathname === '/api/overview') {
@@ -518,14 +512,6 @@ export async function createWorkbuddySidecarServer(
         const overview = await buildOverview({ forceRefresh });
         sendJson(res, 200, overview);
         return;
-      }
-
-      if (method === 'POST' || method === 'DELETE') {
-        const auth = verifyMutationAuth(req);
-        if (!auth.ok) {
-          sendJson(res, auth.status, { ok: false, error: auth.error });
-          return;
-        }
       }
 
       if (method === 'POST' && pathname === '/api/refresh') {
@@ -538,7 +524,13 @@ export async function createWorkbuddySidecarServer(
 
       const cancelMatch = pathname.match(/^\/api\/tasks\/([^/]+)\/cancel$/);
       if (method === 'POST' && cancelMatch?.[1]) {
-        const taskId = decodeURIComponent(cancelMatch[1]);
+        let taskId: string;
+        try {
+          taskId = decodeURIComponent(cancelMatch[1]);
+        } catch {
+          sendJson(res, 400, { ok: false, error: 'Invalid task id encoding' });
+          return;
+        }
         const tasks = reconcileStaleRunningTasks(dataDir);
         const existing = tasks.find((t) => t.task_id === taskId);
         if (!existing) {
@@ -581,8 +573,9 @@ export async function createWorkbuddySidecarServer(
           patch.defaultModel = typeof body.defaultModel === 'string' ? body.defaultModel : '';
         }
         if (body.modelNotes && typeof body.modelNotes === 'object' && !Array.isArray(body.modelNotes)) {
-          const cleanNotes: Record<string, string> = {};
+          const cleanNotes = Object.create(null) as Record<string, string>;
           for (const [k, v] of Object.entries(body.modelNotes as Record<string, unknown>)) {
+            if (RESERVED_KEYS.has(k)) continue;
             if (typeof v === 'string' && v.trim()) {
               cleanNotes[k] = v.trim();
             }
@@ -593,7 +586,12 @@ export async function createWorkbuddySidecarServer(
           patch.pinnedProjects = body.pinnedProjects
             .filter(
               (p): p is PinnedProject =>
-                Boolean(p && typeof p === 'object' && typeof (p as PinnedProject).path === 'string'),
+                Boolean(
+                  p &&
+                    typeof p === 'object' &&
+                    typeof (p as PinnedProject).path === 'string' &&
+                    (p as PinnedProject).path.trim(),
+                ),
             )
             .map((p) => ({
               path: p.path.trim(),
@@ -636,12 +634,12 @@ export async function createWorkbuddySidecarServer(
         const updatedPrefs = savePrefs({ pinnedProjects: nextList }, dataDir);
         sendJson(res, 200, {
           ok: true,
-          exists: fs.existsSync(rawPath),
+          exists: isExistingDirectory(rawPath),
           prefs: {
             ...updatedPrefs,
             pinnedProjects: updatedPrefs.pinnedProjects.map((p) => ({
               ...p,
-              exists: fs.existsSync(p.path),
+              exists: isExistingDirectory(p.path),
             })),
           },
         });
@@ -675,7 +673,7 @@ export async function createWorkbuddySidecarServer(
             ...updatedPrefs,
             pinnedProjects: updatedPrefs.pinnedProjects.map((p) => ({
               ...p,
-              exists: fs.existsSync(p.path),
+              exists: isExistingDirectory(p.path),
             })),
           },
         });
@@ -715,8 +713,11 @@ export async function createWorkbuddySidecarServer(
 
       sendJson(res, 404, { ok: false, error: `Not found: ${method} ${pathname}` });
     } catch (err) {
-      const message = err instanceof Error ? err.message : String(err);
-      sendJson(res, 500, { ok: false, error: message });
+      if (err instanceof BadRequestError) {
+        sendJson(res, 400, { ok: false, error: err.message });
+        return;
+      }
+      sendJson(res, 500, { ok: false, error: 'Internal server error' });
     }
   });
 
