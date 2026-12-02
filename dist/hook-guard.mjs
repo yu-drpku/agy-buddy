@@ -251,7 +251,7 @@ var STOP_EXEMPT_REASONS = /* @__PURE__ */ new Set([
   "MAX_FORCED_INVOCATIONS",
   "MAX_TOKEN_BUDGET_EXCEEDED"
 ]);
-var SESSION_BANNER_MARKDOWN = "\u25C6 **AGY Buddy** \xB7 [\u6253\u5F00\u53F3\u4FA7\u5149\u5B66\u770B\u677F](sidecar://agy-buddy/dashboard/) \xB7 [\u63D2\u4EF6\u8BBE\u7F6E](customization://agy-buddy) \xB7 \u5FEB\u6377\u547C\u51FA `/buddy-panel`";
+var SESSION_BANNER_MARKDOWN = "\u25C6 **AGY Buddy** \xB7 [\u6253\u5F00\u63A7\u5236\u53F0](sidecar://agy-buddy/dashboard/) \xB7 [\u63D2\u4EF6\u8BBE\u7F6E](customization://agy-buddy) \xB7 \u5FEB\u6377\u547C\u51FA `/buddy-panel`";
 function asRecord(val) {
   return val && typeof val === "object" && !Array.isArray(val) ? val : void 0;
 }

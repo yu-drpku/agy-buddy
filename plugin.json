@@ -4,10 +4,10 @@
   "version": "0.3.0",
   "homepage": "https://github.com/yu-drpku/agy-buddy",
   "repository": "https://github.com/yu-drpku/agy-buddy",
-  "description": "让 Antigravity 安全调度本地 WorkBuddy / CodeBuddy CLI 作为子代理执行代码分析、交叉审查与受控开发，内置光学右侧看板（动态模型倍率、积分消耗统计、任务与项目管理、检查更新）及零侵入原生快捷入口与 Hooks 护栏。",
+  "description": "将 Antigravity 的代码检索、交叉审查与受控开发任务委派给本地 CodeBuddy CLI（兼容 WorkBuddy 账号与积分），内置侧边栏控制台（动态模型倍率、用量统计、任务与工作区管理、检查更新）、原生快捷入口与 Hooks 安全护栏。",
   "logo": "assets/logo.svg",
   "suggestedPrompts": [
-    "/buddy-panel 打开右侧光学看板，查看连接状态与实时模型积分倍率",
+    "/buddy-panel 打开侧边栏控制台，查看连接状态与实时模型倍率",
     "用只读模式让 AGY Buddy 审查当前项目的代码结构并给出改进建议",
     "把指定模块的重构任务派给 AGY Buddy（写模式），完成后由你复核 diff"
   ]

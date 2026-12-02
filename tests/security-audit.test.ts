@@ -63,7 +63,7 @@ test('Repository and compiled bundles contain zero personal info, local paths, o
   const rules: Array<{ label: string; pattern: RegExp }> = [
     { label: 'hardcoded Windows Users path', pattern: /C:[\\/]Users[\\/]/i },
     { label: 'hardcoded Windows Program Files path', pattern: /C:[\\/]Program Files/i },
-    { label: 'hardcoded local workspace path', pattern: /workbuddy[\\/]tools/i },
+    { label: 'hardcoded local workspace path', pattern: /(?:workbuddy|antigravity)[\\/]tools/i },
     { label: 'GitHub PAT leak', pattern: /\bgh[pousr]_[A-Za-z0-9]{20,}\b/ },
     { label: 'OpenAI/Anthropic style key leak', pattern: /\bsk-[A-Za-z0-9_-]{20,}\b/ },
     { label: 'AWS access key leak', pattern: /\bAKIA[0-9A-Z]{16}\b/ },

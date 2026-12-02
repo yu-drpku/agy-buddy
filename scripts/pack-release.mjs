@@ -49,7 +49,7 @@ function validateNoLocalLeaks(relPath, content) {
   const checks = [
     { label: 'hardcoded C:\\Users path', re: /C:[\\/]Users[\\/]/i },
     { label: 'hardcoded Program Files path', re: /C:[\\/]Program Files/i },
-    { label: 'hardcoded local workspace path', re: /workbuddy[\\/]tools/i },
+    { label: 'hardcoded local workspace path', re: /(?:workbuddy|antigravity)[\\/]tools/i },
   ];
   if (userName && userName.length >= 2) {
     checks.push({

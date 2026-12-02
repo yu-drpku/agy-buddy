@@ -1,6 +1,6 @@
 # AGY Buddy · 子代理调度规范
 
-你已启用 `agy-buddy` 插件，可通过 `buddy` MCP 服务调度本机 Tencent `codebuddy` CLI 作为子代理，并配有原生右侧光学看板、快捷指令 `/buddy-panel` 与生命周期护栏。请严格遵守以下协作规则：
+你已启用 `agy-buddy` 插件，可通过 `buddy` MCP 服务调度本机 Tencent `codebuddy` CLI 作为子代理，并配有原生侧边栏控制台、快捷指令 `/buddy-panel` 与生命周期护栏。请严格遵守以下协作规则：
 
 ## 1. 职责分工与省 Token 调度
 - **Antigravity 担任总控与把关者**：负责任务拆解、上下文整合、权限决策与最终代码/结果验收。
@@ -19,8 +19,8 @@
 ## 3. 动态模型目录与会话续接
 - 调用 `buddy_model_catalog` 可实时读取本机同步的官方模型列表、实时积分倍率、限时免费活动、默认模型偏好及各模型实测累计消耗。
 - 同一任务的多轮纠偏、追问或继续修改，必须复用上轮返回的 `session_id`（`buddy_start_task` 参数），避免重复扫描浪费积分。
-- 模型默认留空（优先使用用户在看板设置的默认模型，其次沿用 WorkBuddy 账号默认）；快速只读扫描优先用零积分模型 `hy4flash-free`。
+- 模型默认留空（优先使用用户在控制台设置的默认模型，其次沿用 WorkBuddy 账号默认）；快速只读扫描优先用零积分模型 `hy4flash-free`。
 
-## 4. 右侧光学看板入口与 SOP
-- 用户想查看连接状态、实时倍率、运行中任务进度、模型消耗排行、项目目录或检查更新时，可直接输出 `[打开 AGY Buddy 光学看板](sidecar://agy-buddy/dashboard/)`（用户也可输入 `/buddy-panel` 快捷呼出）。
+## 4. 侧边栏控制台入口与 SOP
+- 用户想查看连接状态、实时倍率、运行中任务进度、用量统计、工作区目录或检查更新时，可直接输出 `[打开 AGY Buddy 控制台](sidecar://agy-buddy/dashboard/)`（用户也可输入 `/buddy-panel` 快捷呼出）。
 - 委派任务的完整操作步骤请加载 `buddy-delegate` 技能执行。

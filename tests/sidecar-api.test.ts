@@ -10,7 +10,7 @@ import { createBuddySidecarServer } from '../src/antigravity/sidecar-server.js';
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.resolve(__dirname, '..');
 
-test('Sidecar dashboard HTTP server serves optical HTML, enforces token CSRF auth, manages prefs/projects, and clears finished tasks', async () => {
+test('Sidecar dashboard HTTP server serves hardened HTML, enforces token CSRF auth, manages prefs/projects, and clears finished tasks', async () => {
   const tempDataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'agb-sidecar-'));
 
   upsertTaskRecord(
@@ -56,7 +56,7 @@ test('Sidecar dashboard HTTP server serves optical HTML, enforces token CSRF aut
   });
 
   try {
-    // 1. Optical HTML + injected boot payload + preload script + nonce CSP
+    // 1. Console HTML + injected boot payload + preload script + nonce CSP
     const htmlRes = await fetch(`${instance.origin}/?conversationId=conv-1`);
     assert.equal(htmlRes.status, 200);
     assert.equal(htmlRes.headers.get('x-content-type-options'), 'nosniff');
@@ -65,8 +65,8 @@ test('Sidecar dashboard HTTP server serves optical HTML, enforces token CSRF aut
     assert.ok(htmlText.includes('window.__SIDECAR_BOOT__='));
     assert.ok(!htmlText.includes('/preload.js?token='));
     assert.ok(htmlText.includes('src="/preload.js"'));
-    assert.ok(htmlText.includes('prism-orb'));
-    assert.ok(htmlText.includes('vial-liquid'));
+    assert.ok(htmlText.includes('brand-mark'));
+    assert.ok(htmlText.includes('cache-meter-fill'));
 
     const preloadRes = await fetch(`${instance.origin}/preload.js`);
     assert.equal(preloadRes.status, 200);

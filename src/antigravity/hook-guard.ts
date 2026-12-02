@@ -25,7 +25,7 @@ const STOP_EXEMPT_REASONS = new Set([
 ]);
 
 const SESSION_BANNER_MARKDOWN =
-  '◆ **AGY Buddy** · [打开右侧光学看板](sidecar://agy-buddy/dashboard/) · [插件设置](customization://agy-buddy) · 快捷呼出 `/buddy-panel`';
+  '◆ **AGY Buddy** · [打开控制台](sidecar://agy-buddy/dashboard/) · [插件设置](customization://agy-buddy) · 快捷呼出 `/buddy-panel`';
 
 function asRecord(val: unknown): Record<string, unknown> | undefined {
   return val && typeof val === 'object' && !Array.isArray(val)

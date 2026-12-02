@@ -1,33 +1,35 @@
-# AGY Buddy · Antigravity Sub-Agent Plugin
+# AGY Buddy · CodeBuddy CLI Sub-Agent Plugin
 
 [中文文档](./README.md) | [Changelog](./CHANGELOG.md)
 
-`agy-buddy` (**AGY Buddy**) is a standard **Google Antigravity** plugin that delegates code analysis, cross-model reviews, and scoped engineering tasks to your local Tencent **CodeBuddy CLI** (`@tencent-ai/codebuddy-code`), sharing your existing **WorkBuddy / CodeBuddy** account and credits.
+`agy-buddy` (**AGY Buddy**) is a **Google Antigravity** plugin that delegates codebase exploration, cross-model code reviews, and scoped engineering tasks to your local **CodeBuddy CLI** (`@tencent-ai/codebuddy-code`), sharing your **WorkBuddy / CodeBuddy** account and credits (including `0x` free models) to reduce main-conversation token usage.
 
 ---
 
-## Key Features
+## Key Capabilities
 
-- **Native Right-Sidebar Optical Dashboard (`sidecars/dashboard/`)**:
-  - **Zero-Pollution `--bp-*` Tokens & 4 Obsidian Prism Palettes**: Completely isolated from host `--vscode-*` overrides; 3-state theme switcher (`Auto / Obsidian / Crystal`) automatically tracking host `themeType` and Obsidian Prism palettes (`obsidian`, `crystal`, `warm`, `alabaster`).
-  - **Unified Optical Telemetry HUD & Readable Typography**: `13.5px` base typography with `tabular-nums`, integrated optical cache-hit vial with 25% scale ticks, prismatic conic activity orb, and a sliding ARIA keyboard-navigable tab bar with live badges.
-  - **Connected Account & Personalized Credit Controls**: Quick default model switcher, one-click switch to a `0x` free model (such as `hy4flash-free`), Today / 7-Day / Total measured credit & free-run ledger, and local reference balance / budget warning calibration (clearly noting cloud balance is not exposed by the local CLI).
-  - **Live CLI Status, Auth Probe & Diagnostics**: Displays installed CLI version, login status, optional 0-credit live connectivity probes (`hy4flash-free`), and inline actionable setup guidance when CLI/login is missing.
-  - **Adaptive Polling & Task Monitor**: `1.5s` active / `8s` idle / hidden-tab pause / backoff polling with keyed DOM reconciliation (preserving input focus, drafts, and scroll positions), 1s client elapsed ticker, live history search, cross-process cancellation, and `session_id` resume snippets.
-  - **Project Folders & Update Checker**: Pinned project manager + read-only browser of local `~/.codebuddy` projects and recent sessions, plus npm/GitHub Release update checks.
-- **Zero-Token Entrypoints & Native Guardrails**:
-  - **Persistent Aux Pane & Pop-Out**: Pin directly via Antigravity top-right **`+ → Plugins → AGY Buddy`** (zero chat tokens) or open a standalone browser window with **`独立窗`**.
-  - **`SessionStart` Zero-Token Pill & `/buddy-panel`**: Displays a clickable dashboard & settings pill at session start without consuming model tokens, plus `/buddy-panel`.
-  - **`hooks.json` Guardrails**: `PreToolUse` requires host confirmation (`force_ask`) for `mode: "write"` (auto-allowing `readonly`), and `Stop` prevents ending a turn while tasks are still running.
-  - **`buddy-runner` Subagent**: Lightweight Antigravity subagent that handles long polling loops outside the main conversation context to save tokens.
-- **Frontend Security Hardening & Cross-Platform Distribution**:
-  - Zero `innerHTML`, zero inline event/style attributes, baseline `<meta>` CSP (blocking external origins while retaining `'unsafe-inline'` for server-injected boot payloads), safe DOM builder & single event delegation, plus a zero-dependency dev preview harness (`node sidecars/dashboard/dev/preview.mjs`, excluded from release tarballs).
-  - Zero hardcoded machine paths in source or release tarballs; Windows `sidecar.json` self-heals automatically to the user's `node.exe` during install or first run without modifying Antigravity itself.
+1. **Async Sub-Agent Delegation & Context Isolation**
+   - Delegates long-running tasks via `buddy_start_task` / `buddy_task_status` or the built-in `buddy-runner` subagent so polling never bloats the main conversation window.
+   - Supports multi-round `session_id` continuation to avoid re-scanning repositories; oversized terminal outputs are truncated inline and spilled to `os.tmpdir()` for on-demand inspection.
+2. **`hooks.json` Lifecycle Guardrails**
+   - `SessionStart`: Injects a zero-token top pill linking directly to the Sidecar Dashboard, plugin settings, and `/buddy-panel`.
+   - `PreToolUse`: Automatically allows strict `readonly` tasks while enforcing Fail-Closed host confirmation (`force_ask`) for any non-readonly mode or malformed arguments.
+   - `Stop`: Prevents premature turn completion while background sub-agent tasks remain `running`.
+3. **Model Multipliers & Usage Management**
+   - Scans read-only `~/.codebuddy` / `~/.workbuddy` local cache files to surface supported models, real-time credit multipliers, active promotions, and `0x` free models.
+   - Supports one-click default model switching, prioritizing `0x` free models (`hy4flash-free`), viewing zero-credit runs and measured credit/token usage logs, and calibrating a local reference budget threshold.
+4. **Native Sidecar Dashboard (`sidecars/dashboard/`)**
+   - Isolated `--bp-*` CSS tokens protect contrast and layout from host `--vscode-*` variable collisions; supports Auto / Dark / Light switching plus fine-grained palette selection in Settings.
+   - Adaptive polling (`1.5s` active / `8s` idle / hidden-tab pause / backoff) with keyed DOM reconciliation to preserve focus, drafts, and scroll positions, plus standalone browser pop-out support.
+   - Zero `innerHTML`, zero inline event/style attributes, `<meta>` and per-response nonce CSP, loopback `Host` checks, and `X-Sidecar-Token` authentication.
+5. **Cross-Platform Standalone Skill**
+   - Includes [packages/codebuddy-cli-delegate/](./packages/codebuddy-cli-delegate/README.md) for **Agensi.io**, Claude Code, Cursor, GitHub Copilot, and Codex CLI with zero MCP dependencies.
 
 ---
 
-## Prerequisites
+## Quick Start
 
+### Prerequisites
 1. **Node.js >= 18.0.0** (recommended `18.20+`, matching `package.json`)
 2. **Install and sign in to CodeBuddy CLI**:
    ```bash
@@ -36,17 +38,15 @@
    codebuddy
    ```
 
----
+### Installation
 
-## Installation
-
-### Option 1: Via AGY Market (Recommended)
+#### Option 1: Via AGY Market (Recommended)
 Open **AGY Market** in Antigravity, click **Add URL**, and paste `https://github.com/yu-drpku/agy-buddy` — or run:
 ```bash
 npx agy-market add https://github.com/yu-drpku/agy-buddy
 ```
 
-### Option 2: From Source
+#### Option 2: From Source
 ```bash
 git clone https://github.com/yu-drpku/agy-buddy.git
 cd agy-buddy
@@ -54,12 +54,16 @@ npm install
 npm run install:local
 ```
 
+### Opening the Dashboard (Zero Chat Tokens)
+- Pin directly via Antigravity top-right **`+ → Plugins → AGY Buddy`** (or open a standalone browser window using **`独立窗`**).
+- Click the zero-token `[打开控制台](sidecar://agy-buddy/dashboard/)` pill at session start, or invoke `/buddy-panel`.
+
 ---
 
 ## MCP Tools
 
 - `buddy_health_check`: Checks CLI installation, login files, real-time multiplier summary, and optional 0-credit live auth probe.
-- `buddy_model_catalog`: Returns dynamic local model catalog, real-time multipliers, active promotions, default model preference, and measured usage stats.
+- `buddy_model_catalog`: Returns dynamic local model catalog, real-time multipliers, active promotions, default model preference, and usage log.
 - `buddy_start_task`: Launches an async sub-agent task (`readonly` default, `session_id` resume, default model preference).
 - `buddy_task_status`: Polls or bounded-waits on a task (`wait_seconds` up to 25s) with live tool activities and final result.
 - `buddy_cancel_task`: Terminates a running task and its process tree.
@@ -67,20 +71,31 @@ npm run install:local
 
 ---
 
+## Sidecar Dashboard Features
+
+- **Tasks**: Track live elapsed durations, recent tool activity, and task cancelation; search history by keyword, filter by status, copy `session_id` resume snippets, and clear finished records.
+- **Models & Credits**: Switch default models or switch to a `0x` free model in one click, inspect zero-credit runs and measured credit/token rankings, and configure local reference balance thresholds (cloud account balance is not exposed by the CLI).
+- **Workspaces**: Pin project folders with default read/write mode and directory validation, and browse read-only `~/.codebuddy` projects and recent session IDs.
+- **Settings**: Switch theme modes and palettes (Auto / Dark / Soft Light / Warm Dark), inspect plugin/CLI versions and data paths, and manually check npm / GitHub Release updates.
+
+---
+
 ## Standalone Cross-Platform Skill (Agensi.io / Claude Code / Cursor / Copilot)
 
-Beyond the full Antigravity plugin, [packages/codebuddy-cli-delegate/](./packages/codebuddy-cli-delegate/README.md) packages a standalone cross-platform Skill built from the exact same `src/core/` source modules (zero runtime dependencies):
+Built from the same `src/core/` modules with zero runtime dependencies in [packages/codebuddy-cli-delegate/](./packages/codebuddy-cli-delegate/README.md):
 
 - **Strict Open `SKILL.md` Layout**: `codebuddy-cli-delegate/SKILL.md`, `scripts/inspect-buddy.mjs`, `scripts/run-buddy.mjs`, and `references/`.
 - **Explicit Skill Path & `--cwd`**: Resolves scripts from the Skill directory without assuming shell `cwd`, requires explicit `--cwd <target-project-dir>`, and spills oversized outputs exclusively to `os.tmpdir()`.
-- **Zero Autonomous Outbound Network**: Update checks stay strictly in the Antigravity Sidecar UI (`registry.npmjs.org` and `api.github.com` read-only checks); standalone Skill scripts make zero `fetch()` calls.
+- **Zero Autonomous Outbound Network**: Standalone Skill scripts make zero `fetch()` calls.
 
 ---
 
 ## Security & Minimal Permissions
 
-- **Strict One-Way Delegation & Env Isolation**: Subprocesses inherit only minimal OS essentials (`SystemRoot`/`COMSPEC`/`USERPROFILE`/`APPDATA`/`LOCALAPPDATA`/`TEMP`/`TMP`/`PATH`/`HOME`), proxy settings (`HTTP_PROXY`/`HTTPS_PROXY`/`ALL_PROXY`/`NO_PROXY`), and `CODEBUDDY_*`/`WORKBUDDY_*`/`TENCENT_*` variables while stripping host/cloud keys.
+- **Strict One-Way Delegation & Env Isolation**: Only drives `Host Agent -> local codebuddy CLI`; never accesses host OAuth tokens. Subprocesses receive only essential OS variables (`SystemRoot` / `COMSPEC` / `USERPROFILE` / `APPDATA` / `LOCALAPPDATA` / `TEMP` / `TMP` / `PATH` / `HOME`), proxy settings (`HTTP_PROXY` / `HTTPS_PROXY` / `ALL_PROXY` / `NO_PROXY`), and `CODEBUDDY_*` / `WORKBUDDY_*` / `TENCENT_*` variables while stripping host and cloud secrets.
 - **Minimal Command Allow List**: `node "<skill-dir>/scripts/inspect-buddy.mjs"` and `node "<skill-dir>/scripts/run-buddy.mjs"` (invoking local `codebuddy` only); the full Antigravity plugin additionally runs `dist/server.mjs`, `sidecars/dashboard/main.mjs`, `dist/hook-guard.mjs`, and Windows `taskkill` on explicit task cancelation.
+- **Outbound Update Endpoints**: Only manual update checks inside the Antigravity Settings tab query read-only endpoints (`registry.npmjs.org/@tencent-ai/codebuddy-code/latest` and `api.github.com/repos/yu-drpku/agy-buddy/releases/latest`); standalone Skill scripts make zero outbound HTTP calls.
+- **Cross-Platform Distribution**: Zero hardcoded machine paths in source or release archives; Windows `sidecar.json` and `hooks.json` self-heal cleanly inside the installed plugin directory without modifying Antigravity itself.
 
 ---
 

@@ -29,7 +29,7 @@ function validateNoLocalLeaks(relPath, content) {
   const checks = [
     { label: 'hardcoded C:\\Users path', re: /C:[\\/]Users[\\/]/i },
     { label: 'hardcoded Program Files path', re: /C:[\\/]Program Files/i },
-    { label: 'hardcoded local workspace path', re: /workbuddy[\\/]tools/i },
+    { label: 'hardcoded local workspace path', re: /(?:workbuddy|antigravity)[\\/]tools/i },
     { label: 'GitHub PAT leak', re: /\bgh[pousr]_[A-Za-z0-9]{20,}\b/ },
     { label: 'OpenAI/Anthropic style key leak', re: /\bsk-[A-Za-z0-9_-]{20,}\b/ },
     { label: 'AWS access key leak', re: /\bAKIA[0-9A-Z]{16}\b/ },
