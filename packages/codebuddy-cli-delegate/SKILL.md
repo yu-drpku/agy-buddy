@@ -7,6 +7,11 @@ description: Delegate codebase analysis, cross-model code review, local model/cr
 
 Delegate coding analysis, independent code reviews, and explicitly authorized edits strictly **one-way** (`Host Agent -> local codebuddy CLI`) using the bundled zero-dependency Node.js scripts.
 
+## Prerequisites
+
+- **Node.js >= 18.0.0** (`node -v`).
+- **Local CodeBuddy CLI** installed and signed in (`npm install -g @tencent-ai/codebuddy-code && codebuddy`).
+
 ## Path & Working Directory Rules (Mandatory)
 
 - **Never assume your shell's current directory is this Skill folder.** Resolve `<skill-dir>` from the directory that holds this `SKILL.md`, and invoke scripts by full path:

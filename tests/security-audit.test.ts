@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -29,6 +30,7 @@ const SCAN_ROOT_FILES = [
   'README.en.md',
   'CHANGELOG.md',
   'LICENSE',
+  '双击完成小窗挂载.bat',
 ];
 
 function collectFiles(): string[] {
@@ -115,8 +117,47 @@ test('Agensi.io standalone skill obeys open SKILL.md format and zero outbound ne
     const scriptPath = path.join(skillRoot, 'scripts', scriptName);
     assert.ok(fs.existsSync(scriptPath), `Expected built script ${scriptName}`);
     const content = fs.readFileSync(scriptPath, 'utf8');
+    const sizeBytes = fs.statSync(scriptPath).size;
     assert.ok(!/\bfetch\s*\(/.test(content), `${scriptName} must not invoke fetch()`);
     assert.ok(!content.includes('registry.npmjs.org'));
     assert.ok(!content.includes('api.github.com'));
+
+    // Agensi.io 4 hard rules:
+    // 1. Physical isolation: zero host-injection/Electron/setup leakage or binaries
+    assert.ok(
+      !/\b(?:AGY_BUDDY_WIDGET|app\.asar|ipcMain|ipcRenderer|setup\.mjs)\b/.test(content),
+      `${scriptName} must not contain host injection code`,
+    );
+    assert.ok(!fs.existsSync(path.join(skillRoot, 'node_modules')), 'Skill must not contain node_modules');
+
+    // 2. Unminified & non-obfuscated readable ESM
+    const lines = content.split(/\r?\n/);
+    assert.ok(lines.length >= 40, `${scriptName} must be unminified multi-line ESM`);
+    assert.ok(
+      lines.every((line) => line.length <= 1000),
+      `${scriptName} must not contain minified lines > 1000 chars`,
+    );
+    assert.ok(!/\b(?:eval\s*\(|new\s+Function\s*\()/.test(content), `${scriptName} must not use eval/Function`);
+    assert.ok(!/['"][A-Za-z0-9+/]{256,}={0,2}['"]/.test(content), `${scriptName} must not embed Base64 blobs`);
+
+    // 3. Size budget & single-file standalone execution from isolated temp dir
+    assert.ok(sizeBytes <= 35 * 1024, `${scriptName} exceeded 35KB cap (${sizeBytes} bytes)`);
+    const isoDir = fs.mkdtempSync(path.join(os.tmpdir(), 'agb-skill-test-'));
+    try {
+      const isoScript = path.join(isoDir, scriptName);
+      fs.copyFileSync(scriptPath, isoScript);
+      const out = execFileSync(process.execPath, [isoScript, '--help'], {
+        cwd: isoDir,
+        encoding: 'utf8',
+        windowsHide: true,
+      });
+      assert.ok(out.includes('Usage:'), `${scriptName} --help must run standalone in isolated dir`);
+    } finally {
+      fs.rmSync(isoDir, { recursive: true, force: true });
+    }
   }
+
+  // 4. Skill Frontmatter & prerequisites check
+  assert.ok(skillMd.includes('Node.js >= 18'), 'SKILL.md must state Node.js 18+ prerequisite');
+  assert.ok(skillMd.includes('codebuddy'), 'SKILL.md must state local codebuddy CLI prerequisite');
 });

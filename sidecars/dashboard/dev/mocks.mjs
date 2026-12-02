@@ -310,7 +310,7 @@ function buildRunningScenario() {
   ];
 
   const overview = {
-    pluginVersion: '0.3.0',
+    pluginVersion: '0.4.0',
     pluginDataDir: '/var/data/agy-buddy-dev',
     dashboardUri: 'sidecar://agy-buddy/dashboard/',
     customizationUri: 'customization://agy-buddy',
@@ -419,12 +419,12 @@ function buildRunningScenario() {
       updateCommand: 'npm install -g @tencent-ai/codebuddy-code@latest',
     },
     plugin: {
-      currentVersion: '0.3.0',
+      currentVersion: '0.4.0',
       updateAvailable: false,
       githubConfigured: true,
       repository: 'acme-studio/agy-buddy',
-      latestVersion: '0.3.0',
-      releaseUrl: 'https://github.com/acme-studio/agy-buddy/releases/tag/v0.3.0',
+      latestVersion: '0.4.0',
+      releaseUrl: 'https://github.com/acme-studio/agy-buddy/releases/tag/v0.4.0',
     },
   };
 
@@ -435,7 +435,7 @@ function buildEmptyScenario() {
   const tasks = [];
   return {
     overview: {
-      pluginVersion: '0.3.0',
+      pluginVersion: '0.4.0',
       pluginDataDir: '/var/data/agy-buddy-empty',
       dashboardUri: 'sidecar://agy-buddy/dashboard/',
       customizationUri: 'customization://agy-buddy',
@@ -488,7 +488,7 @@ function buildEmptyScenario() {
         updateCommand: 'npm install -g @tencent-ai/codebuddy-code@latest',
       },
       plugin: {
-        currentVersion: '0.3.0',
+        currentVersion: '0.4.0',
         updateAvailable: false,
         githubConfigured: false,
       },
@@ -614,7 +614,7 @@ function buildHeavyScenario() {
 
   return {
     overview: {
-      pluginVersion: '0.3.0',
+      pluginVersion: '0.4.0',
       pluginDataDir: '/var/data/agy-buddy-heavy',
       dashboardUri: 'sidecar://agy-buddy/dashboard/',
       customizationUri: 'customization://agy-buddy',
@@ -691,7 +691,7 @@ function buildErrorScenario() {
 
   return {
     overview: {
-      pluginVersion: '0.3.0',
+      pluginVersion: '0.4.0',
       pluginDataDir: '/var/data/agy-buddy-error',
       dashboardUri: 'sidecar://agy-buddy/dashboard/',
       customizationUri: 'customization://agy-buddy',
@@ -748,7 +748,7 @@ function buildErrorScenario() {
         error: 'npm view timed out: unable to reach registry',
       },
       plugin: {
-        currentVersion: '0.3.0',
+        currentVersion: '0.4.0',
         updateAvailable: false,
         githubConfigured: false,
       },
@@ -834,7 +834,7 @@ function buildXssScenario() {
 
   return {
     overview: {
-      pluginVersion: `0.3.0-${P2}`,
+      pluginVersion: `0.4.0-${P2}`,
       pluginDataDir: `/var/data/${P1}`,
       dashboardUri: 'sidecar://agy-buddy/dashboard/',
       customizationUri: 'customization://agy-buddy',
@@ -954,7 +954,7 @@ function buildXssScenario() {
         error: `CLI error ${P1} ${P2}`,
       },
       plugin: {
-        currentVersion: `0.3.0-${P2}`,
+        currentVersion: `0.4.0-${P2}`,
         updateAvailable: true,
         githubConfigured: true,
         repository: `acme/${P3}`,

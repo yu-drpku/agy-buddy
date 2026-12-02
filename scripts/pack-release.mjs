@@ -141,6 +141,29 @@ execFileSync('tar', ['-czf', archivePath, '-C', stagingRoot, name], {
   windowsHide: true,
 });
 
+const zipName = `${name}-v${version}.zip`;
+const zipPath = path.join(releaseDir, zipName);
+if (fs.existsSync(zipPath)) {
+  fs.rmSync(zipPath, { force: true });
+}
+if (process.platform === 'win32') {
+  execFileSync(
+    'powershell.exe',
+    [
+      '-NoProfile',
+      '-NonInteractive',
+      '-Command',
+      `Compress-Archive -Path '${stagingPluginDir.replace(/'/g, "''")}' -DestinationPath '${zipPath.replace(/'/g, "''")}' -CompressionLevel Optimal`,
+    ],
+    { stdio: 'inherit', windowsHide: true },
+  );
+} else {
+  execFileSync('zip', ['-r', '-q', zipPath, name], {
+    cwd: stagingRoot,
+    stdio: 'inherit',
+  });
+}
+
 fs.rmSync(stagingRoot, { recursive: true, force: true });
 
 const archiveBuf = fs.readFileSync(archivePath);
@@ -152,6 +175,17 @@ const sha256 = crypto.createHash('sha256').update(archiveBuf).digest('hex');
 const shaPath = `${archivePath}.sha256`;
 fs.writeFileSync(shaPath, `${sha256}  ${archiveName}\n`, 'utf8');
 
+const zipBuf = fs.readFileSync(zipPath);
+if (zipBuf.length > MAX_ARCHIVE_BYTES) {
+  throw new Error(`Release zip exceeds 100MB limit: ${zipBuf.length} bytes`);
+}
+const zipSha256 = crypto.createHash('sha256').update(zipBuf).digest('hex');
+const zipShaPath = `${zipPath}.sha256`;
+fs.writeFileSync(zipShaPath, `${zipSha256}  ${zipName}\n`, 'utf8');
+
 console.log(`[pack-release] Created ${archivePath} (${archiveBuf.length} bytes)`);
 console.log(`[pack-release] SHA-256: ${sha256}`);
 console.log(`[pack-release] Checksum file: ${shaPath}`);
+console.log(`[pack-release] Created ${zipPath} (${zipBuf.length} bytes)`);
+console.log(`[pack-release] ZIP SHA-256: ${zipSha256}`);
+console.log(`[pack-release] ZIP Checksum file: ${zipShaPath}`);

@@ -75,7 +75,28 @@ test('Sidecar dashboard HTTP server serves hardened HTML, enforces token CSRF au
     assert.ok(preloadText.includes('window.sidecar'));
     assert.ok(preloadText.includes('agy-buddy-theme'));
 
-    // 2. Overview endpoint enforces X-Sidecar-Token & returns data when authenticated
+    // 2. Overview & healthz enforce cross-site / Origin / X-Sidecar-Token protections
+    const crossSiteHealth = await fetch(`${instance.origin}/api/healthz`, {
+      headers: { 'Sec-Fetch-Site': 'cross-site', Origin: 'https://evil.example' },
+    });
+    assert.equal(crossSiteHealth.status, 403);
+
+    const crossSiteOverview = await fetch(`${instance.origin}/api/overview`, {
+      headers: { 'Sec-Fetch-Site': 'cross-site', 'X-Sidecar-Token': instance.token },
+    });
+    assert.equal(crossSiteOverview.status, 403);
+
+    const crossSitePrefs = await fetch(`${instance.origin}/api/prefs`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'Sec-Fetch-Site': 'cross-site',
+        'X-Sidecar-Token': instance.token,
+      },
+      body: JSON.stringify({ defaultModel: 'hy4flash-free' }),
+    });
+    assert.equal(crossSitePrefs.status, 403);
+
     const unauthOverview = await fetch(`${instance.origin}/api/overview`);
     assert.equal(unauthOverview.status, 403);
 
@@ -91,7 +112,7 @@ test('Sidecar dashboard HTTP server serves hardened HTML, enforces token CSRF au
       tasks: Array<{ task_id: string }>;
       stats: { totalTasks: number; runningTasks: number; totalCacheReadTokens: number };
     };
-    assert.equal(ov.pluginVersion, '0.3.0');
+    assert.equal(ov.pluginVersion, '0.4.0');
     assert.equal(ov.dashboardUri, 'sidecar://agy-buddy/dashboard/');
     assert.equal(ov.customizationUri, 'customization://agy-buddy');
     assert.ok(Array.isArray(ov.catalog.models));

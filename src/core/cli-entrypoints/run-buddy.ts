@@ -9,7 +9,7 @@ import {
 import {
   assertArgsSafeForExecutable,
   resolveCodebuddyExecutable,
-} from '../codebuddy-cli.js';
+} from '../cli-exec.js';
 import { buildSafeChildEnv } from '../env-filter.js';
 import { boundResultText, DEFAULT_MAX_INLINE_RESULT_CHARS } from '../result-spill.js';
 import { CodebuddyStreamParser } from '../stream-parser.js';

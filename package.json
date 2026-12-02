@@ -1,6 +1,6 @@
 {
   "name": "agy-buddy",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "private": true,
   "type": "module",
   "engines": {
@@ -9,9 +9,10 @@
   "scripts": {
     "build": "node scripts/build.mjs",
     "typecheck": "tsc --noEmit",
-    "test:unit": "tsx --test tests/args-builder.test.ts tests/stream-parser.test.ts tests/local-catalog.test.ts tests/hook-guard.test.ts tests/sidecar-api.test.ts tests/core-security.test.ts tests/security-audit.test.ts",
+    "test:unit": "tsx --test tests/args-builder.test.ts tests/stream-parser.test.ts tests/local-catalog.test.ts tests/hook-guard.test.ts tests/sidecar-api.test.ts tests/workbench-setup.test.ts tests/core-security.test.ts tests/security-audit.test.ts",
     "test:e2e": "tsx --test tests/mcp-e2e.test.ts",
     "test": "npm run typecheck && npm run build && npm run test:unit && npm run test:e2e",
+    "setup": "node scripts/setup.mjs",
     "install:local": "npm run build && node scripts/install-local.mjs",
     "pack:release": "npm run build && node scripts/pack-release.mjs",
     "pack:skills": "npm run build && node scripts/pack-skills.mjs"

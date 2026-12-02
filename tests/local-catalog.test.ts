@@ -4,11 +4,13 @@ import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import {
-  encodeProjectDirName,
   parseCreditMultiplier,
   readDynamicModelCatalog,
-  readLocalCodebuddyProjects,
 } from '../src/core/local-catalog.js';
+import {
+  encodeProjectDirName,
+  readLocalCodebuddyProjects,
+} from '../src/core/local-projects.js';
 
 test('parseCreditMultiplier extracts numeric multipliers across official formats', () => {
   assert.equal(parseCreditMultiplier('x0.00 credits'), 0);

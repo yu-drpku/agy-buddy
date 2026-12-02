@@ -22,7 +22,13 @@ const FORBIDDEN_SCRIPT_NETWORK_PATTERNS = [
   { label: 'npm registry endpoint', re: /registry\.npmjs\.org/i },
   { label: 'GitHub API endpoint', re: /api\.github\.com/i },
   { label: 'Antigravity plugin data path', re: /\.gemini[\\/]antigravity/i },
+  { label: 'Antigravity host injection leakage', re: /\b(?:AGY_BUDDY_WIDGET|app\.asar|ipcMain|ipcRenderer|setup\.mjs)\b/ },
+  { label: 'dynamic eval/Function obfuscation', re: /\b(?:eval\s*\(|new\s+Function\s*\()/ },
+  { label: 'oversized Base64 payload', re: /['"][A-Za-z0-9+/]{256,}={0,2}['"]/ },
 ];
+
+const MAX_RECOMMENDED_SCRIPT_BYTES = 35 * 1024;
+const MAX_LINE_LENGTH_UNMINIFIED = 1000;
 
 function validateNoLocalLeaks(relPath, content) {
   const userName = os.userInfo().username;
@@ -123,15 +129,42 @@ function validateSkillPackage(skillName) {
   }
 
   for (const file of files) {
+    if (file.rel.startsWith('node_modules/') || file.rel === 'node_modules') {
+      throw new Error(`${skillName} must not contain node_modules`);
+    }
+    if (/\.(?:vsix|asar|exe|dll|so|dylib|node|zip|tar|gz)$/i.test(file.rel)) {
+      throw new Error(`${skillName} must not contain binary/archive file: ${file.rel}`);
+    }
     const content = fs.readFileSync(file.full, 'utf8');
     validateNoLocalLeaks(`${skillName}/${file.rel}`, content);
     if (file.rel.startsWith('scripts/') && file.rel.endsWith('.mjs')) {
+      const stat = fs.statSync(file.full);
+      if (stat.size > MAX_RECOMMENDED_SCRIPT_BYTES) {
+        throw new Error(`${skillName}/${file.rel} exceeds ${MAX_RECOMMENDED_SCRIPT_BYTES} bytes (${stat.size} bytes)`);
+      }
+      const lines = content.split(/\r?\n/);
+      if (lines.length < 40 || lines.some((line) => line.length > MAX_LINE_LENGTH_UNMINIFIED)) {
+        throw new Error(`${skillName}/${file.rel} appears minified; Agensi.io requires clean unminified source.`);
+      }
       for (const rule of FORBIDDEN_SCRIPT_NETWORK_PATTERNS) {
         if (rule.re.test(content)) {
           throw new Error(
-            `${skillName}/${file.rel} violates zero-autonomous-network rule: ${rule.label}`,
+            `${skillName}/${file.rel} violates Agensi.io compliance rule: ${rule.label}`,
           );
         }
+      }
+      // Verify single-file standalone execution from an isolated temp dir
+      const isolatedDir = fs.mkdtempSync(path.join(os.tmpdir(), 'agb-skill-iso-'));
+      try {
+        const isolatedScript = path.join(isolatedDir, path.basename(file.full));
+        fs.copyFileSync(file.full, isolatedScript);
+        execFileSync(process.execPath, [isolatedScript, '--help'], {
+          cwd: isolatedDir,
+          stdio: 'pipe',
+          windowsHide: true,
+        });
+      } finally {
+        fs.rmSync(isolatedDir, { recursive: true, force: true });
       }
     }
   }
@@ -165,7 +198,7 @@ function createZipArchive(stagingDir, skillName, outZipPath) {
 }
 
 const pkgManifest = JSON.parse(fs.readFileSync(path.join(repoRoot, 'package.json'), 'utf8'));
-const version = typeof pkgManifest.version === 'string' ? pkgManifest.version.trim() : '0.3.0';
+const version = typeof pkgManifest.version === 'string' ? pkgManifest.version.trim() : '0.4.0';
 
 const skillName = 'codebuddy-cli-delegate';
 const files = validateSkillPackage(skillName);
@@ -194,5 +227,9 @@ const shaPath = `${zipPath}.sha256`;
 fs.writeFileSync(shaPath, `${sha256}  ${zipName}\n`, 'utf8');
 
 console.log(`[pack-skills] Created ${zipPath} (${buf.length} bytes, ${files.length} files)`);
+for (const file of files) {
+  const sizeKb = (fs.statSync(file.full).size / 1024).toFixed(2);
+  console.log(`[pack-skills]   - ${skillName}/${file.rel}: ${sizeKb} KB`);
+}
 console.log(`[pack-skills] SHA-256: ${sha256}`);
 console.log(`[pack-skills] Checksum file: ${shaPath}`);

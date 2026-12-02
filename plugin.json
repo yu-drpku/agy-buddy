@@ -1,7 +1,7 @@
 {
   "name": "agy-buddy",
   "displayName": "AGY Buddy",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "homepage": "https://github.com/yu-drpku/agy-buddy",
   "repository": "https://github.com/yu-drpku/agy-buddy",
   "description": "将 Antigravity 的代码检索、交叉审查与受控开发任务委派给本地 CodeBuddy CLI（兼容 WorkBuddy 账号与积分），内置侧边栏控制台（动态模型倍率、用量统计、任务与工作区管理、检查更新）、原生快捷入口与 Hooks 安全护栏。",

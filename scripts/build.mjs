@@ -38,6 +38,7 @@ for (const target of TARGETS) {
     format: 'esm',
     target: 'node18',
     outfile,
+    minify: false,
     ...(target.banner ? { banner: { js: ESM_REQUIRE_BANNER } } : {}),
     logLevel: 'info',
   });

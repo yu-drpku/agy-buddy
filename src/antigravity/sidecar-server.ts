@@ -7,11 +7,11 @@ import {
   checkCodebuddyHealth,
   type HealthCheckResult,
 } from '../core/codebuddy-cli.js';
+import { readDynamicModelCatalog } from '../core/local-catalog.js';
 import {
-  readDynamicModelCatalog,
   readLocalCodebuddyProjects,
   type LocalProjectsSnapshot,
-} from '../core/local-catalog.js';
+} from '../core/local-projects.js';
 import {
   clearFinishedTasks,
   computeModelUsageStats,
@@ -279,7 +279,7 @@ function readPluginManifest(pluginRoot: string): {
 } {
   try {
     const manifestPath = path.join(pluginRoot, 'plugin.json');
-    if (!fs.existsSync(manifestPath)) return { version: '0.3.0' };
+    if (!fs.existsSync(manifestPath)) return { version: '0.4.0' };
     const parsed = JSON.parse(fs.readFileSync(manifestPath, 'utf8')) as {
       version?: unknown;
       repository?: unknown;
@@ -287,7 +287,7 @@ function readPluginManifest(pluginRoot: string): {
     const version =
       typeof parsed.version === 'string' && parsed.version.trim()
         ? parsed.version.trim()
-        : '0.3.0';
+        : '0.4.0';
     let repositoryUrl: string | undefined;
     if (typeof parsed.repository === 'string' && parsed.repository.trim()) {
       repositoryUrl = parsed.repository.trim();
@@ -300,7 +300,7 @@ function readPluginManifest(pluginRoot: string): {
     }
     return { version, repositoryUrl };
   } catch {
-    return { version: '0.3.0' };
+    return { version: '0.4.0' };
   }
 }
 
@@ -414,8 +414,19 @@ export async function createWorkbuddySidecarServer(
   }
 
   function verifyApiAuth(req: IncomingMessage): { ok: true } | { ok: false; status: number; error: string } {
+    const secFetchSite =
+      typeof req.headers['sec-fetch-site'] === 'string'
+        ? req.headers['sec-fetch-site'].trim().toLowerCase()
+        : '';
+    if (secFetchSite === 'cross-site') {
+      return { ok: false, status: 403, error: 'Forbidden: disallowed cross-site API request' };
+    }
     if (!isAllowedOriginHeader(req.headers.origin)) {
       return { ok: false, status: 403, error: 'Forbidden: disallowed Origin header' };
+    }
+    const method = (req.method || 'GET').toUpperCase();
+    if (method !== 'GET' && method !== 'HEAD' && secFetchSite && secFetchSite !== 'same-origin' && secFetchSite !== 'none') {
+      return { ok: false, status: 403, error: 'Forbidden: mutating request must be same-origin' };
     }
     const reqToken =
       typeof req.headers['x-sidecar-token'] === 'string'
@@ -440,6 +451,10 @@ export async function createWorkbuddySidecarServer(
       const method = (req.method || 'GET').toUpperCase();
 
       if (method === 'GET' && pathname === '/api/healthz') {
+        if (req.headers['sec-fetch-site'] === 'cross-site' || !isAllowedOriginHeader(req.headers.origin)) {
+          sendJson(res, 403, { ok: false, error: 'Forbidden: disallowed cross-site health probe' });
+          return;
+        }
         const manifest = readPluginManifest(pluginRoot);
         sendJson(res, 200, { ok: true, pid: process.pid, version: manifest.version });
         return;

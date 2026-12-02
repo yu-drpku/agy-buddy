@@ -1,8 +1,144 @@
 // src/core/codebuddy-cli.ts
 import { spawn } from "node:child_process";
-import fs2 from "node:fs";
 import os2 from "node:os";
-import path2 from "node:path";
+import path3 from "node:path";
+
+// src/core/cli-exec.ts
+import fs from "node:fs";
+import path from "node:path";
+var CMD_UNSAFE_META_RE = /[&|<>^%!"\r\n]/;
+function isFile(filePath) {
+  try {
+    return fs.statSync(filePath).isFile();
+  } catch {
+    return false;
+  }
+}
+function isExecutablePosix(filePath) {
+  try {
+    if (!fs.statSync(filePath).isFile()) return false;
+    fs.accessSync(filePath, fs.constants.X_OK);
+    return true;
+  } catch {
+    return false;
+  }
+}
+function unwrapWindowsCmd(cmdPath) {
+  const dir = path.dirname(cmdPath);
+  const pkgBase = path.join(dir, "node_modules", "@tencent-ai", "codebuddy-code");
+  const candidates = [
+    path.join(pkgBase, "bin", "codebuddy"),
+    path.join(pkgBase, "bin", "codebuddy.js"),
+    path.join(pkgBase, "dist", "cli.js"),
+    path.join(pkgBase, "cli.js")
+  ];
+  for (const jsPath of candidates) {
+    if (isFile(jsPath)) {
+      return {
+        command: process.execPath,
+        prefixArgs: [jsPath],
+        displayPath: cmdPath,
+        kind: "npm-js"
+      };
+    }
+  }
+  try {
+    const content = fs.readFileSync(cmdPath, "utf8");
+    const match = content.match(/%dp0%[\\/]([^\s"']+\bcodebuddy(?:\.[cm]?js)?)/i);
+    if (match?.[1]) {
+      const candidate = path.resolve(dir, match[1].replace(/[\\/]+/g, path.sep));
+      if (isFile(candidate)) {
+        return {
+          command: process.execPath,
+          prefixArgs: [candidate],
+          displayPath: cmdPath,
+          kind: "npm-js"
+        };
+      }
+    }
+  } catch {
+  }
+  return {
+    command: process.env.ComSpec || "cmd.exe",
+    prefixArgs: ["/d", "/s", "/c", cmdPath],
+    displayPath: cmdPath,
+    kind: "cmd-fallback"
+  };
+}
+function assertArgsSafeForExecutable(resolved, args) {
+  if (resolved.kind !== "cmd-fallback") return;
+  for (const arg of args) {
+    if (CMD_UNSAFE_META_RE.test(arg)) {
+      throw new Error(
+        "Refusing to execute codebuddy via cmd.exe fallback with shell metacharacters in arguments. Install native codebuddy or standard npm JS entrypoint."
+      );
+    }
+  }
+}
+function getSearchDirs() {
+  const rawPath = process.env.PATH || process.env.Path || "";
+  const dirs = rawPath.split(path.delimiter).map((entry) => entry.trim().replace(/^"(.*)"$/, "$1")).filter(Boolean);
+  if (process.platform === "win32" && process.env.APPDATA) {
+    dirs.push(path.join(process.env.APPDATA, "npm"));
+  }
+  return [...new Set(dirs)];
+}
+function resolveCodebuddyExecutable() {
+  const envBin = process.env.CODEBUDDY_BIN?.trim();
+  if (envBin && isFile(envBin)) {
+    const lower = envBin.toLowerCase();
+    if (process.platform === "win32" && (lower.endsWith(".cmd") || lower.endsWith(".bat"))) {
+      return unwrapWindowsCmd(envBin);
+    }
+    if (lower.endsWith(".js") || lower.endsWith(".mjs") || lower.endsWith(".cjs")) {
+      return {
+        command: process.execPath,
+        prefixArgs: [envBin],
+        displayPath: envBin,
+        kind: "npm-js"
+      };
+    }
+    return {
+      command: envBin,
+      prefixArgs: [],
+      displayPath: envBin,
+      kind: "native"
+    };
+  }
+  const dirs = getSearchDirs();
+  if (process.platform === "win32") {
+    for (const dir of dirs) {
+      const exePath = path.join(dir, "codebuddy.exe");
+      if (isFile(exePath)) {
+        return {
+          command: exePath,
+          prefixArgs: [],
+          displayPath: exePath,
+          kind: "native"
+        };
+      }
+    }
+    for (const dir of dirs) {
+      const cmdPath = path.join(dir, "codebuddy.cmd");
+      if (isFile(cmdPath)) {
+        return unwrapWindowsCmd(cmdPath);
+      }
+    }
+    return null;
+  }
+  for (const dir of dirs) {
+    const binPath = path.join(dir, "codebuddy");
+    if (isExecutablePosix(binPath)) {
+      return {
+        command: binPath,
+        prefixArgs: [],
+        displayPath: binPath,
+        kind: "native"
+      };
+    }
+  }
+  return null;
+}
 
 // src/core/env-filter.ts
 var EXACT_ALLOWED_ENV_KEYS = /* @__PURE__ */ new Set([
@@ -98,11 +234,10 @@ function buildSafeChildEnv(sourceEnv = process.env, extra = {}) {
 }
 
 // src/core/local-catalog.ts
-import fs from "node:fs";
+import fs2 from "node:fs";
 import os from "node:os";
-import path from "node:path";
+import path2 from "node:path";
 var MAX_INFO_FILE_BYTES = 2 * 1024 * 1024;
-var MAX_HISTORY_READ_BYTES = 2 * 1024 * 1024;
 var MEDIA_ONLY_TAGS = /* @__PURE__ */ new Set([
   "text-to-image",
   "image-to-image",
@@ -124,23 +259,23 @@ function asRecord(val) {
   return val && typeof val === "object" && !Array.isArray(val) ? val : void 0;
 }
 function scanStorageForCatalog(baseDir, source) {
-  const storageDir = path.join(baseDir, "local_storage");
-  if (!fs.existsSync(storageDir)) {
+  const storageDir = path2.join(baseDir, "local_storage");
+  if (!fs2.existsSync(storageDir)) {
     return { candidates: [], fileCount: 0 };
   }
   let files;
   try {
-    files = fs.readdirSync(storageDir).filter((name) => name.endsWith(".info"));
+    files = fs2.readdirSync(storageDir).filter((name) => name.endsWith(".info"));
   } catch {
     return { candidates: [], fileCount: 0 };
   }
   const candidates = [];
   for (const name of files) {
-    const fullPath = path.join(storageDir, name);
+    const fullPath = path2.join(storageDir, name);
     try {
-      const stat = fs.statSync(fullPath);
+      const stat = fs2.statSync(fullPath);
       if (!stat.isFile() || stat.size > MAX_INFO_FILE_BYTES || stat.size < 20) continue;
-      const parsed = JSON.parse(fs.readFileSync(fullPath, "utf8"));
+      const parsed = JSON.parse(fs2.readFileSync(fullPath, "utf8"));
       const item = asRecord(Array.isArray(parsed) ? parsed[0] : parsed);
       const data = asRecord(item?.data);
       if (!data || !Array.isArray(data.models)) continue;
@@ -164,8 +299,8 @@ function formatMultiplierLabel(val) {
   return `${val.toFixed(2)}x`;
 }
 function readDynamicModelCatalog(cliHelpModels = [], options) {
-  const codebuddyDir = options?.codebuddyDir ?? path.join(os.homedir(), ".codebuddy");
-  const workbuddyDir = options?.workbuddyDir ?? path.join(os.homedir(), ".workbuddy");
+  const codebuddyDir = options?.codebuddyDir ?? path2.join(os.homedir(), ".codebuddy");
+  const workbuddyDir = options?.workbuddyDir ?? path2.join(os.homedir(), ".workbuddy");
   const nowMs = options?.nowMs ?? Date.now();
   const cbScan = scanStorageForCatalog(codebuddyDir, "codebuddy-cache");
   const wbScan = scanStorageForCatalog(workbuddyDir, "workbuddy-cache");
@@ -307,198 +442,6 @@ function readDynamicModelCatalog(cliHelpModels = [], options) {
   };
 }
 
-// src/core/stream-parser.ts
-var MAX_ACTIVITIES = 30;
-var MAX_NON_JSON_BYTES = 8192;
-var MAX_SUMMARY_CHARS = 120;
-var MAX_ASSISTANT_PREVIEW_CHARS = 512 * 1024;
-function truncate(text, maxLen) {
-  if (text.length <= maxLen) return text;
-  return `${text.slice(0, maxLen - 3)}...`;
-}
-function summarizeToolInput(input) {
-  if (input === null || input === void 0) return "";
-  if (typeof input === "string") return truncate(input.replace(/\s+/g, " ").trim(), MAX_SUMMARY_CHARS);
-  if (typeof input !== "object") return truncate(String(input), MAX_SUMMARY_CHARS);
-  const record = input;
-  const priorityKeys = [
-    "file_path",
-    "path",
-    "pattern",
-    "query",
-    "command",
-    "url",
-    "description",
-    "prompt"
-  ];
-  for (const key of priorityKeys) {
-    const val = record[key];
-    if (typeof val === "string" && val.trim()) {
-      return truncate(`${key}: ${val.replace(/\s+/g, " ").trim()}`, MAX_SUMMARY_CHARS);
-    }
-  }
-  try {
-    return truncate(JSON.stringify(record), MAX_SUMMARY_CHARS);
-  } catch {
-    return "[unserializable input]";
-  }
-}
-function asRecord2(value) {
-  return value && typeof value === "object" && !Array.isArray(value) ? value : void 0;
-}
-var CodebuddyStreamParser = class {
-  buffer = "";
-  sessionId;
-  model;
-  permissionMode;
-  latestAssistantText = "";
-  recentActivities = [];
-  usage;
-  credits;
-  creditStatus;
-  contextUsed;
-  finalResult;
-  nonJsonStdout = "";
-  feed(chunk) {
-    const text = typeof chunk === "string" ? chunk : chunk.toString("utf8");
-    this.buffer += text;
-    let newlineIndex = this.buffer.indexOf("\n");
-    while (newlineIndex !== -1) {
-      const line = this.buffer.slice(0, newlineIndex).replace(/\r$/, "");
-      this.buffer = this.buffer.slice(newlineIndex + 1);
-      this.processLine(line);
-      newlineIndex = this.buffer.indexOf("\n");
-    }
-  }
-  flush() {
-    if (this.buffer.length > 0) {
-      const trailing = this.buffer.replace(/\r$/, "");
-      this.buffer = "";
-      this.processLine(trailing);
-    }
-  }
-  getSnapshot() {
-    return {
-      sessionId: this.sessionId,
-      model: this.model,
-      permissionMode: this.permissionMode,
-      latestAssistantText: this.latestAssistantText,
-      recentActivities: [...this.recentActivities],
-      usage: this.usage ? { ...this.usage } : void 0,
-      credits: this.credits,
-      creditStatus: this.creditStatus,
-      contextUsed: this.contextUsed,
-      finalResult: this.finalResult ? { ...this.finalResult } : void 0,
-      nonJsonStdout: this.nonJsonStdout
-    };
-  }
-  appendNonJson(line) {
-    const entry = this.nonJsonStdout ? `
-${line}` : line;
-    const combined = this.nonJsonStdout + entry;
-    this.nonJsonStdout = combined.length > MAX_NON_JSON_BYTES ? combined.slice(combined.length - MAX_NON_JSON_BYTES) : combined;
-  }
-  pushActivity(entry) {
-    this.recentActivities.push(entry);
-    if (this.recentActivities.length > MAX_ACTIVITIES) {
-      this.recentActivities.shift();
-    }
-  }
-  extractMetaUsage(event) {
-    const meta = asRecord2(event._meta);
-    if (!meta) return;
-    if (typeof meta["codebuddy.ai/contextUsed"] === "number") {
-      this.contextUsed = meta["codebuddy.ai/contextUsed"];
-    }
-    const turnUsage = asRecord2(meta["codebuddy.ai/turnUsage"]);
-    const total = asRecord2(turnUsage?.total);
-    if (!total) return;
-    if (typeof total.credits === "number" || total.credits === null) {
-      this.credits = total.credits;
-    }
-    if (typeof total.creditStatus === "string") {
-      this.creditStatus = total.creditStatus;
-    }
-    const totalUsage = asRecord2(total.usage);
-    if (totalUsage) {
-      this.usage = totalUsage;
-    }
-  }
-  processLine(rawLine) {
-    const trimmed = rawLine.trim();
-    if (!trimmed) return;
-    let parsed;
-    try {
-      parsed = JSON.parse(trimmed);
-    } catch {
-      this.appendNonJson(rawLine);
-      return;
-    }
-    const event = asRecord2(parsed);
-    if (!event) {
-      this.appendNonJson(rawLine);
-      return;
-    }
-    if (typeof event.session_id === "string" && event.session_id) {
-      this.sessionId = event.session_id;
-    }
-    const type = event.type;
-    const subtype = event.subtype;
-    if (type === "system" && subtype === "init") {
-      if (typeof event.model === "string") this.model = event.model;
-      if (typeof event.permissionMode === "string") this.permissionMode = event.permissionMode;
-      return;
-    }
-    if (type === "system" && subtype === "usage_update") {
-      this.extractMetaUsage(event);
-      return;
-    }
-    if (type === "assistant") {
-      const message = asRecord2(event.message);
-      if (typeof message?.model === "string" && !this.model) {
-        this.model = message.model;
-      }
-      const content = Array.isArray(message?.content) ? message.content : [];
-      const textParts = [];
-      const timestamp = typeof event.__timestamp === "string" ? event.__timestamp : (/* @__PURE__ */ new Date()).toISOString();
-      for (const blockRaw of content) {
-        const block = asRecord2(blockRaw);
-        if (!block) continue;
-        if (block.type === "text" && typeof block.text === "string") {
-          textParts.push(block.text);
-        } else if (block.type === "tool_use" && typeof block.name === "string") {
-          this.pushActivity({
-            tool: block.name,
-            summary: summarizeToolInput(block.input),
-            timestamp
-          });
-        }
-      }
-      if (textParts.length > 0) {
-        const joined = textParts.join("\n");
-        this.latestAssistantText = joined.length > MAX_ASSISTANT_PREVIEW_CHARS ? joined.slice(0, MAX_ASSISTANT_PREVIEW_CHARS) : joined;
-      }
-      return;
-    }
-    if (type === "result") {
-      this.extractMetaUsage(event);
-      const resultUsage = asRecord2(event.usage);
-      if (resultUsage && !this.usage) {
-        this.usage = resultUsage;
-      }
-      this.finalResult = {
-        subtype: typeof subtype === "string" ? subtype : void 0,
-        isError: Boolean(event.is_error),
-        resultText: typeof event.result === "string" ? event.result : "",
-        durationMs: typeof event.duration_ms === "number" ? event.duration_ms : void 0,
-        numTurns: typeof event.num_turns === "number" ? event.num_turns : void 0,
-        permissionDenials: Array.isArray(event.permission_denials) ? event.permission_denials : void 0,
-        totalCostUsd: typeof event.total_cost_usd === "number" ? event.total_cost_usd : void 0
-      };
-    }
-  }
-};
-
 // src/core/codebuddy-cli.ts
 var SETUP_GUIDE = [
   "Local CodeBuddy CLI is not ready (shares account and credits with WorkBuddy). Complete setup:",
@@ -507,138 +450,22 @@ var SETUP_GUIDE = [
   "3. Sign in: run `codebuddy` in your terminal and complete account authentication",
   "4. Re-run the environment check once signed in."
 ].join("\n");
-var CMD_UNSAFE_META_RE = /[&|<>^%!"\r\n]/;
-function isFile(filePath) {
-  try {
-    return fs2.statSync(filePath).isFile();
-  } catch {
-    return false;
-  }
-}
-function isExecutablePosix(filePath) {
-  try {
-    if (!fs2.statSync(filePath).isFile()) return false;
-    fs2.accessSync(filePath, fs2.constants.X_OK);
-    return true;
-  } catch {
-    return false;
-  }
-}
-function unwrapWindowsCmd(cmdPath) {
-  const dir = path2.dirname(cmdPath);
-  const pkgBase = path2.join(dir, "node_modules", "@tencent-ai", "codebuddy-code");
-  const candidates = [
-    path2.join(pkgBase, "bin", "codebuddy"),
-    path2.join(pkgBase, "bin", "codebuddy.js"),
-    path2.join(pkgBase, "dist", "cli.js"),
-    path2.join(pkgBase, "cli.js")
-  ];
-  for (const jsPath of candidates) {
-    if (isFile(jsPath)) {
-      return {
-        command: process.execPath,
-        prefixArgs: [jsPath],
-        displayPath: cmdPath,
-        kind: "npm-js"
-      };
-    }
-  }
-  try {
-    const content = fs2.readFileSync(cmdPath, "utf8");
-    const match = content.match(/%dp0%[\\/]([^\s"']+\bcodebuddy(?:\.[cm]?js)?)/i);
-    if (match?.[1]) {
-      const candidate = path2.resolve(dir, match[1].replace(/[\\/]+/g, path2.sep));
-      if (isFile(candidate)) {
-        return {
-          command: process.execPath,
-          prefixArgs: [candidate],
-          displayPath: cmdPath,
-          kind: "npm-js"
-        };
+function parseProbeResult(stdout) {
+  let isError = false;
+  let resultText;
+  for (const rawLine of stdout.split(/\r?\n/)) {
+    const trimmed = rawLine.trim();
+    if (!trimmed) continue;
+    try {
+      const ev = JSON.parse(trimmed);
+      if (ev.type === "result") {
+        isError = Boolean(ev.is_error);
+        if (typeof ev.result === "string") resultText = ev.result;
       }
-    }
-  } catch {
-  }
-  return {
-    command: process.env.ComSpec || "cmd.exe",
-    prefixArgs: ["/d", "/s", "/c", cmdPath],
-    displayPath: cmdPath,
-    kind: "cmd-fallback"
-  };
-}
-function assertArgsSafeForExecutable(resolved, args) {
-  if (resolved.kind !== "cmd-fallback") return;
-  for (const arg of args) {
-    if (CMD_UNSAFE_META_RE.test(arg)) {
-      throw new Error(
-        "Refusing to execute codebuddy via cmd.exe fallback with shell metacharacters in arguments. Install native codebuddy or standard npm JS entrypoint."
-      );
+    } catch {
     }
   }
-}
-function getSearchDirs() {
-  const rawPath = process.env.PATH || process.env.Path || "";
-  const dirs = rawPath.split(path2.delimiter).map((entry) => entry.trim().replace(/^"(.*)"$/, "$1")).filter(Boolean);
-  if (process.platform === "win32" && process.env.APPDATA) {
-    dirs.push(path2.join(process.env.APPDATA, "npm"));
-  }
-  return [...new Set(dirs)];
-}
-function resolveCodebuddyExecutable() {
-  const envBin = process.env.CODEBUDDY_BIN?.trim();
-  if (envBin && isFile(envBin)) {
-    const lower = envBin.toLowerCase();
-    if (process.platform === "win32" && (lower.endsWith(".cmd") || lower.endsWith(".bat"))) {
-      return unwrapWindowsCmd(envBin);
-    }
-    if (lower.endsWith(".js") || lower.endsWith(".mjs") || lower.endsWith(".cjs")) {
-      return {
-        command: process.execPath,
-        prefixArgs: [envBin],
-        displayPath: envBin,
-        kind: "npm-js"
-      };
-    }
-    return {
-      command: envBin,
-      prefixArgs: [],
-      displayPath: envBin,
-      kind: "native"
-    };
-  }
-  const dirs = getSearchDirs();
-  if (process.platform === "win32") {
-    for (const dir of dirs) {
-      const exePath = path2.join(dir, "codebuddy.exe");
-      if (isFile(exePath)) {
-        return {
-          command: exePath,
-          prefixArgs: [],
-          displayPath: exePath,
-          kind: "native"
-        };
-      }
-    }
-    for (const dir of dirs) {
-      const cmdPath = path2.join(dir, "codebuddy.cmd");
-      if (isFile(cmdPath)) {
-        return unwrapWindowsCmd(cmdPath);
-      }
-    }
-    return null;
-  }
-  for (const dir of dirs) {
-    const binPath = path2.join(dir, "codebuddy");
-    if (isExecutablePosix(binPath)) {
-      return {
-        command: binPath,
-        prefixArgs: [],
-        displayPath: binPath,
-        kind: "native"
-      };
-    }
-  }
-  return null;
+  return { isError, resultText };
 }
 function parseModelsFromHelp(helpText) {
   const match = helpText.match(/Currently supported:\s*\(([^)]+)\)/i);
@@ -694,8 +521,8 @@ function runExecCapture(resolved, args, options) {
   });
 }
 function detectLocalLoginFiles() {
-  const codebuddyDir = path2.join(os2.homedir(), ".codebuddy");
-  return isFile(path2.join(codebuddyDir, "user-state.json")) || isFile(path2.join(codebuddyDir, "settings.json"));
+  const codebuddyDir = path3.join(os2.homedir(), ".codebuddy");
+  return isFile(path3.join(codebuddyDir, "user-state.json")) || isFile(path3.join(codebuddyDir, "settings.json"));
 }
 async function checkCodebuddyHealth(options) {
   const executable = resolveCodebuddyExecutable();
@@ -752,16 +579,13 @@ async function checkCodebuddyHealth(options) {
         timeoutMs: Math.max(timeoutMs, 2e4)
       }
     );
-    const parser = new CodebuddyStreamParser();
-    parser.feed(probeRes.stdout);
-    parser.flush();
-    const snap = parser.getSnapshot();
-    const ok = probeRes.code === 0 && !probeRes.timedOut && !snap.finalResult?.isError;
+    const parsed = parseProbeResult(probeRes.stdout);
+    const ok = probeRes.code === 0 && !probeRes.timedOut && !parsed.isError;
     authProbe = {
       ok,
       durationMs: Date.now() - start,
       ...ok ? {} : {
-        error: probeRes.error || snap.finalResult?.resultText || probeRes.stderr.trim() || `Probe exited with code ${probeRes.code}`
+        error: probeRes.error || parsed.resultText || probeRes.stderr.trim() || `Probe exited with code ${probeRes.code}`
       }
     };
   }

@@ -116,9 +116,142 @@ function buildCodebuddyArgs(input = {}) {
   return args;
 }
 
-// src/core/codebuddy-cli.ts
+// src/core/cli-exec.ts
 import fs from "node:fs";
 import path from "node:path";
+var CMD_UNSAFE_META_RE = /[&|<>^%!"\r\n]/;
+function isFile(filePath) {
+  try {
+    return fs.statSync(filePath).isFile();
+  } catch {
+    return false;
+  }
+}
+function isExecutablePosix(filePath) {
+  try {
+    if (!fs.statSync(filePath).isFile()) return false;
+    fs.accessSync(filePath, fs.constants.X_OK);
+    return true;
+  } catch {
+    return false;
+  }
+}
+function unwrapWindowsCmd(cmdPath) {
+  const dir = path.dirname(cmdPath);
+  const pkgBase = path.join(dir, "node_modules", "@tencent-ai", "codebuddy-code");
+  const candidates = [
+    path.join(pkgBase, "bin", "codebuddy"),
+    path.join(pkgBase, "bin", "codebuddy.js"),
+    path.join(pkgBase, "dist", "cli.js"),
+    path.join(pkgBase, "cli.js")
+  ];
+  for (const jsPath of candidates) {
+    if (isFile(jsPath)) {
+      return {
+        command: process.execPath,
+        prefixArgs: [jsPath],
+        displayPath: cmdPath,
+        kind: "npm-js"
+      };
+    }
+  }
+  try {
+    const content = fs.readFileSync(cmdPath, "utf8");
+    const match = content.match(/%dp0%[\\/]([^\s"']+\bcodebuddy(?:\.[cm]?js)?)/i);
+    if (match?.[1]) {
+      const candidate = path.resolve(dir, match[1].replace(/[\\/]+/g, path.sep));
+      if (isFile(candidate)) {
+        return {
+          command: process.execPath,
+          prefixArgs: [candidate],
+          displayPath: cmdPath,
+          kind: "npm-js"
+        };
+      }
+    }
+  } catch {
+  }
+  return {
+    command: process.env.ComSpec || "cmd.exe",
+    prefixArgs: ["/d", "/s", "/c", cmdPath],
+    displayPath: cmdPath,
+    kind: "cmd-fallback"
+  };
+}
+function assertArgsSafeForExecutable(resolved, args) {
+  if (resolved.kind !== "cmd-fallback") return;
+  for (const arg of args) {
+    if (CMD_UNSAFE_META_RE.test(arg)) {
+      throw new Error(
+        "Refusing to execute codebuddy via cmd.exe fallback with shell metacharacters in arguments. Install native codebuddy or standard npm JS entrypoint."
+      );
+    }
+  }
+}
+function getSearchDirs() {
+  const rawPath = process.env.PATH || process.env.Path || "";
+  const dirs = rawPath.split(path.delimiter).map((entry) => entry.trim().replace(/^"(.*)"$/, "$1")).filter(Boolean);
+  if (process.platform === "win32" && process.env.APPDATA) {
+    dirs.push(path.join(process.env.APPDATA, "npm"));
+  }
+  return [...new Set(dirs)];
+}
+function resolveCodebuddyExecutable() {
+  const envBin = process.env.CODEBUDDY_BIN?.trim();
+  if (envBin && isFile(envBin)) {
+    const lower = envBin.toLowerCase();
+    if (process.platform === "win32" && (lower.endsWith(".cmd") || lower.endsWith(".bat"))) {
+      return unwrapWindowsCmd(envBin);
+    }
+    if (lower.endsWith(".js") || lower.endsWith(".mjs") || lower.endsWith(".cjs")) {
+      return {
+        command: process.execPath,
+        prefixArgs: [envBin],
+        displayPath: envBin,
+        kind: "npm-js"
+      };
+    }
+    return {
+      command: envBin,
+      prefixArgs: [],
+      displayPath: envBin,
+      kind: "native"
+    };
+  }
+  const dirs = getSearchDirs();
+  if (process.platform === "win32") {
+    for (const dir of dirs) {
+      const exePath = path.join(dir, "codebuddy.exe");
+      if (isFile(exePath)) {
+        return {
+          command: exePath,
+          prefixArgs: [],
+          displayPath: exePath,
+          kind: "native"
+        };
+      }
+    }
+    for (const dir of dirs) {
+      const cmdPath = path.join(dir, "codebuddy.cmd");
+      if (isFile(cmdPath)) {
+        return unwrapWindowsCmd(cmdPath);
+      }
+    }
+    return null;
+  }
+  for (const dir of dirs) {
+    const binPath = path.join(dir, "codebuddy");
+    if (isExecutablePosix(binPath)) {
+      return {
+        command: binPath,
+        prefixArgs: [],
+        displayPath: binPath,
+        kind: "native"
+      };
+    }
+  }
+  return null;
+}
 
 // src/core/env-filter.ts
 var EXACT_ALLOWED_ENV_KEYS = /* @__PURE__ */ new Set([
@@ -213,9 +346,43 @@ function buildSafeChildEnv(sourceEnv = process.env, extra = {}) {
   return out;
 }
 
-// src/core/local-catalog.ts
-var MAX_INFO_FILE_BYTES = 2 * 1024 * 1024;
-var MAX_HISTORY_READ_BYTES = 2 * 1024 * 1024;
+// src/core/result-spill.ts
+import fs2 from "node:fs";
+import os from "node:os";
+import path2 from "node:path";
+var DEFAULT_MAX_INLINE_RESULT_CHARS = 12e3;
+function boundResultText(rawText, taskId, options) {
+  if (!rawText) {
+    return { text: "", truncated: false, fullLength: 0 };
+  }
+  const maxChars = typeof options?.maxChars === "number" && options.maxChars >= 500 ? Math.floor(options.maxChars) : DEFAULT_MAX_INLINE_RESULT_CHARS;
+  if (rawText.length <= maxChars) {
+    return { text: rawText, truncated: false, fullLength: rawText.length };
+  }
+  const safeId = (taskId || "result").replace(/[^a-zA-Z0-9_-]/g, "_").slice(0, 80) || "result";
+  const spillDir = options?.tempBaseDir ?? path2.join(os.tmpdir(), "agy-buddy-results");
+  let spillPath;
+  try {
+    fs2.mkdirSync(spillDir, { recursive: true, mode: 448 });
+    const candidate = path2.join(spillDir, `${safeId}-${Date.now()}.txt`);
+    fs2.writeFileSync(candidate, rawText, { encoding: "utf8", mode: 384 });
+    spillPath = candidate;
+  } catch {
+    spillPath = void 0;
+  }
+  const head = rawText.slice(0, maxChars);
+  const notice = spillPath ? `
+
+... [Output truncated: showed ${maxChars} of ${rawText.length} chars. Complete output saved to system temp file: ${spillPath}]` : `
+
+... [Output truncated: showed ${maxChars} of ${rawText.length} chars.]`;
+  return {
+    text: `${head}${notice}`,
+    truncated: true,
+    fullLength: rawText.length,
+    ...spillPath ? { spillPath } : {}
+  };
+}
 
 // src/core/stream-parser.ts
 var MAX_ACTIVITIES = 30;
@@ -408,186 +575,6 @@ ${line}` : line;
     }
   }
 };
-
-// src/core/codebuddy-cli.ts
-var SETUP_GUIDE = [
-  "Local CodeBuddy CLI is not ready (shares account and credits with WorkBuddy). Complete setup:",
-  "1. Install CLI (Node.js >= 18.0.0): npm install -g @tencent-ai/codebuddy-code",
-  "2. Verify installation: codebuddy --version",
-  "3. Sign in: run `codebuddy` in your terminal and complete account authentication",
-  "4. Re-run the environment check once signed in."
-].join("\n");
-var CMD_UNSAFE_META_RE = /[&|<>^%!"\r\n]/;
-function isFile(filePath) {
-  try {
-    return fs.statSync(filePath).isFile();
-  } catch {
-    return false;
-  }
-}
-function isExecutablePosix(filePath) {
-  try {
-    if (!fs.statSync(filePath).isFile()) return false;
-    fs.accessSync(filePath, fs.constants.X_OK);
-    return true;
-  } catch {
-    return false;
-  }
-}
-function unwrapWindowsCmd(cmdPath) {
-  const dir = path.dirname(cmdPath);
-  const pkgBase = path.join(dir, "node_modules", "@tencent-ai", "codebuddy-code");
-  const candidates = [
-    path.join(pkgBase, "bin", "codebuddy"),
-    path.join(pkgBase, "bin", "codebuddy.js"),
-    path.join(pkgBase, "dist", "cli.js"),
-    path.join(pkgBase, "cli.js")
-  ];
-  for (const jsPath of candidates) {
-    if (isFile(jsPath)) {
-      return {
-        command: process.execPath,
-        prefixArgs: [jsPath],
-        displayPath: cmdPath,
-        kind: "npm-js"
-      };
-    }
-  }
-  try {
-    const content = fs.readFileSync(cmdPath, "utf8");
-    const match = content.match(/%dp0%[\\/]([^\s"']+\bcodebuddy(?:\.[cm]?js)?)/i);
-    if (match?.[1]) {
-      const candidate = path.resolve(dir, match[1].replace(/[\\/]+/g, path.sep));
-      if (isFile(candidate)) {
-        return {
-          command: process.execPath,
-          prefixArgs: [candidate],
-          displayPath: cmdPath,
-          kind: "npm-js"
-        };
-      }
-    }
-  } catch {
-  }
-  return {
-    command: process.env.ComSpec || "cmd.exe",
-    prefixArgs: ["/d", "/s", "/c", cmdPath],
-    displayPath: cmdPath,
-    kind: "cmd-fallback"
-  };
-}
-function assertArgsSafeForExecutable(resolved, args) {
-  if (resolved.kind !== "cmd-fallback") return;
-  for (const arg of args) {
-    if (CMD_UNSAFE_META_RE.test(arg)) {
-      throw new Error(
-        "Refusing to execute codebuddy via cmd.exe fallback with shell metacharacters in arguments. Install native codebuddy or standard npm JS entrypoint."
-      );
-    }
-  }
-}
-function getSearchDirs() {
-  const rawPath = process.env.PATH || process.env.Path || "";
-  const dirs = rawPath.split(path.delimiter).map((entry) => entry.trim().replace(/^"(.*)"$/, "$1")).filter(Boolean);
-  if (process.platform === "win32" && process.env.APPDATA) {
-    dirs.push(path.join(process.env.APPDATA, "npm"));
-  }
-  return [...new Set(dirs)];
-}
-function resolveCodebuddyExecutable() {
-  const envBin = process.env.CODEBUDDY_BIN?.trim();
-  if (envBin && isFile(envBin)) {
-    const lower = envBin.toLowerCase();
-    if (process.platform === "win32" && (lower.endsWith(".cmd") || lower.endsWith(".bat"))) {
-      return unwrapWindowsCmd(envBin);
-    }
-    if (lower.endsWith(".js") || lower.endsWith(".mjs") || lower.endsWith(".cjs")) {
-      return {
-        command: process.execPath,
-        prefixArgs: [envBin],
-        displayPath: envBin,
-        kind: "npm-js"
-      };
-    }
-    return {
-      command: envBin,
-      prefixArgs: [],
-      displayPath: envBin,
-      kind: "native"
-    };
-  }
-  const dirs = getSearchDirs();
-  if (process.platform === "win32") {
-    for (const dir of dirs) {
-      const exePath = path.join(dir, "codebuddy.exe");
-      if (isFile(exePath)) {
-        return {
-          command: exePath,
-          prefixArgs: [],
-          displayPath: exePath,
-          kind: "native"
-        };
-      }
-    }
-    for (const dir of dirs) {
-      const cmdPath = path.join(dir, "codebuddy.cmd");
-      if (isFile(cmdPath)) {
-        return unwrapWindowsCmd(cmdPath);
-      }
-    }
-    return null;
-  }
-  for (const dir of dirs) {
-    const binPath = path.join(dir, "codebuddy");
-    if (isExecutablePosix(binPath)) {
-      return {
-        command: binPath,
-        prefixArgs: [],
-        displayPath: binPath,
-        kind: "native"
-      };
-    }
-  }
-  return null;
-}
-
-// src/core/result-spill.ts
-import fs2 from "node:fs";
-import os from "node:os";
-import path2 from "node:path";
-var DEFAULT_MAX_INLINE_RESULT_CHARS = 12e3;
-function boundResultText(rawText, taskId, options) {
-  if (!rawText) {
-    return { text: "", truncated: false, fullLength: 0 };
-  }
-  const maxChars = typeof options?.maxChars === "number" && options.maxChars >= 500 ? Math.floor(options.maxChars) : DEFAULT_MAX_INLINE_RESULT_CHARS;
-  if (rawText.length <= maxChars) {
-    return { text: rawText, truncated: false, fullLength: rawText.length };
-  }
-  const safeId = (taskId || "result").replace(/[^a-zA-Z0-9_-]/g, "_").slice(0, 80) || "result";
-  const spillDir = options?.tempBaseDir ?? path2.join(os.tmpdir(), "agy-buddy-results");
-  let spillPath;
-  try {
-    fs2.mkdirSync(spillDir, { recursive: true, mode: 448 });
-    const candidate = path2.join(spillDir, `${safeId}-${Date.now()}.txt`);
-    fs2.writeFileSync(candidate, rawText, { encoding: "utf8", mode: 384 });
-    spillPath = candidate;
-  } catch {
-    spillPath = void 0;
-  }
-  const head = rawText.slice(0, maxChars);
-  const notice = spillPath ? `
-
-... [Output truncated: showed ${maxChars} of ${rawText.length} chars. Complete output saved to system temp file: ${spillPath}]` : `
-
-... [Output truncated: showed ${maxChars} of ${rawText.length} chars.]`;
-  return {
-    text: `${head}${notice}`,
-    truncated: true,
-    fullLength: rawText.length,
-    ...spillPath ? { spillPath } : {}
-  };
-}
 
 // src/core/cli-entrypoints/run-buddy.ts
 var MAX_STDERR_CHARS = 16384;
