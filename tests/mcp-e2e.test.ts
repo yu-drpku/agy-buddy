@@ -60,7 +60,7 @@ test('agy-buddy MCP server E2E: tools, health check, model catalog, readonly rou
   });
 
   const client = new Client(
-    { name: 'agy-buddy-e2e-test', version: '0.4.0' },
+    { name: 'agy-buddy-e2e-test', version: '0.4.3' },
     { capabilities: {} },
   );
 

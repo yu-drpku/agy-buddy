@@ -2,6 +2,7 @@ import esbuild from 'esbuild';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { buildDockWidgetScript } from './workbench-widget.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.resolve(__dirname, '..');
@@ -43,3 +44,7 @@ for (const target of TARGETS) {
     logLevel: 'info',
   });
 }
+
+const dockWidgetOut = path.join(repoRoot, 'dist', 'dock-widget.js');
+fs.mkdirSync(path.dirname(dockWidgetOut), { recursive: true });
+fs.writeFileSync(dockWidgetOut, `${buildDockWidgetScript()}\n`, 'utf8');

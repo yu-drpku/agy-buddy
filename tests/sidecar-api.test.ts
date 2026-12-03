@@ -112,7 +112,7 @@ test('Sidecar dashboard HTTP server serves hardened HTML, enforces token CSRF au
       tasks: Array<{ task_id: string }>;
       stats: { totalTasks: number; runningTasks: number; totalCacheReadTokens: number };
     };
-    assert.equal(ov.pluginVersion, '0.4.0');
+    assert.equal(ov.pluginVersion, '0.4.3');
     assert.equal(ov.dashboardUri, 'sidecar://agy-buddy/dashboard/');
     assert.equal(ov.customizationUri, 'customization://agy-buddy');
     assert.ok(Array.isArray(ov.catalog.models));

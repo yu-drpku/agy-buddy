@@ -25,6 +25,7 @@ export const BUNDLE_FILES = [
   path.join('dist', 'server.mjs'),
   path.join('dist', 'sidecar.mjs'),
   path.join('dist', 'hook-guard.mjs'),
+  path.join('dist', 'dock-widget.js'),
 ];
 
 function sweepOldRetiredFiles(dir) {
@@ -141,6 +142,40 @@ export function deployPluginLocal(options = {}) {
     copyLockSafe(srcPath, destPath);
   }
 
+  // Deploy top-level external dock widget & prelaunch helpers into ~/.gemini/config/plugins/agy-buddy/
+  const dockWidgetSrc = path.join(repoRoot, 'dist', 'dock-widget.js');
+  const dockWidgetDest = path.join(targetDir, 'dock-widget.js');
+  copyLockSafe(dockWidgetSrc, dockWidgetDest);
+
+  const prelaunchSrc = path.join(repoRoot, 'scripts', 'prelaunch-apply.mjs');
+  const prelaunchDest = path.join(targetDir, 'prelaunch-apply.mjs');
+  if (fs.existsSync(prelaunchSrc)) {
+    copyLockSafe(prelaunchSrc, prelaunchDest);
+  }
+
+  const exitWatcherSrc = path.join(repoRoot, 'scripts', 'apply-asar-on-exit.mjs');
+  const exitWatcherDest = path.join(targetDir, 'apply-asar-on-exit.mjs');
+  if (fs.existsSync(exitWatcherSrc)) {
+    copyLockSafe(exitWatcherSrc, exitWatcherDest);
+  }
+
+  const launcherCmdPath = process.platform === 'win32' ? path.join(targetDir, 'agy-buddy-launch.cmd') : null;
+  if (launcherCmdPath) {
+    const nodeBinary =
+      path.basename(process.execPath).toLowerCase() === 'node.exe' &&
+      fs.existsSync(process.execPath)
+        ? `"${process.execPath}"`
+        : 'node';
+    const launcherCmdLines = [
+      '@echo off',
+      'chcp 65001 >nul',
+      `${nodeBinary} "%~dp0prelaunch-apply.mjs" --launch -- %*`,
+      'exit /b %ERRORLEVEL%',
+      '',
+    ];
+    fs.writeFileSync(launcherCmdPath, launcherCmdLines.join('\r\n'), 'utf8');
+  }
+
   if (
     process.platform === 'win32' &&
     path.basename(process.execPath).toLowerCase() === 'node.exe' &&
@@ -186,6 +221,8 @@ export function deployPluginLocal(options = {}) {
   return {
     targetDir,
     dataDir: newDataDir,
-    fileCount: BUNDLE_FILES.length,
+    fileCount: BUNDLE_FILES.length + (launcherCmdPath ? 4 : 3),
+    launcherCmdPath,
+    dockWidgetPath: dockWidgetDest,
   };
 }

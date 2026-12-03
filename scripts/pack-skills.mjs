@@ -198,7 +198,7 @@ function createZipArchive(stagingDir, skillName, outZipPath) {
 }
 
 const pkgManifest = JSON.parse(fs.readFileSync(path.join(repoRoot, 'package.json'), 'utf8'));
-const version = typeof pkgManifest.version === 'string' ? pkgManifest.version.trim() : '0.4.0';
+const version = typeof pkgManifest.version === 'string' ? pkgManifest.version.trim() : '0.4.3';
 
 const skillName = 'codebuddy-cli-delegate';
 const files = validateSkillPackage(skillName);

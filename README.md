@@ -6,13 +6,13 @@
 
 ---
 
-## v0.4.0 升级亮点（相比 v0.3.0）
+## v0.4.3 升级亮点（相比 v0.3.x）
 
-- **一体化安装与内置控制小窗**：新增 `node scripts/setup.mjs` 单命令自动装配，一次性完成构建、插件部署与 Antigravity 聊天框下方 `AGY Buddy` 一键控制小窗无损挂载（含 `.agy-buddy.bak` 备份与 `--uninstall` 还原，兼容保留 `antigravity-observer` 与 `AG_ZH`）。
-- **核心与宿主解耦**：将平台无关执行层拆分至 `src/core/`，Antigravity MCP/Hooks/Sidecar 适配层收敛至 `src/antigravity/`。
-- **Agensi.io 跨平台独立 Skill**：在 `packages/codebuddy-cli-delegate/` 独立打包零依赖、非压缩可读 ESM 脚本（`inspect-buddy.mjs` / `run-buddy.mjs`），与宿主挂载代码物理隔离。
-- **安全与跨站加固**：`sidecar-server` 在回环 `Host`、`Origin` 与 `X-Sidecar-Token` 校验基础上补充 `/api/healthz` 与 `/api/*` 的 `Sec-Fetch-Site` 跨站拦截；自动化安全审计覆盖全部源码、脚本与 Skill 产物。
-- **双格式发布归档**：`npm run pack:release` 同步产出 `.tar.gz` 与 `.zip`（均附 `.sha256`），`npm run pack:skills` 产出独立 Agensi.io Skill `.zip`。
+- **Thin Loader 一次挂载 + 外部 `dock-widget.js` 热更新**：`app.asar` 内仅写入约 17 行静态 Thin Loader，完整按钮与控制小窗迁至 `~/.gemini/config/plugins/agy-buddy/dock-widget.js`；此后升级小窗交互无需反复重打 `app.asar`。
+- **纯净宿主独立兜底挂载**：存在 `#gemini-neko-stats-bar` 等共存组件时无损并排；未安装任何观察窗插件或处于非对话视图时，自动回退挂载至原生底部输入区或右下角克制悬浮入口，确保全新干净的 Antigravity 开箱即用。
+- **单一捕获阶段指针委托**：以 `window.__AGY_BUDDY_DOCK_ABORT__` 管控单一 `document` 捕获 `pointerdown` 与 `click` 拦截，原地更新固定子 `<span>` 文本不重建按钮 DOM，`z-index: 2147483200` 纯同步切换展开/收起（不阻塞等待 Sidecar 探活）。
+- **跨平台通用装配与默认直启闭环**：`node scripts/setup.mjs` 自动识别运行进程与 Windows / macOS / Linux 默认安装路径（支持 `--app-asar <path>`）；文件锁定时自动生成校验暂存包并拉起跨平台后台退出守卫（`apply-asar-on-exit.mjs`），正常关闭并重开 Antigravity 即可自动生效；Windows 下按需在 `~/.gemini/config/plugins/agy-buddy/agy-buddy-launch.cmd` 提供可选的第三方启动器透传包装器（绝不入库）。
+- **核心/宿主隔离与 Agensi.io 独立 Skill**：`src/core/` 与 `src/antigravity/` 物理分层；`packages/codebuddy-cli-delegate/` 独立打包零依赖、未压缩可读 ESM 脚本（`inspect-buddy.mjs` / `run-buddy.mjs`）。
 
 ---
 
@@ -40,8 +40,10 @@ cd agy-buddy
 npm install
 node scripts/setup.mjs
 ```
-- **Windows 运行中提示**：若在 Antigravity 打开状态下执行，Windows 会锁定运行中的 `app.asar`；脚本会先完成主插件部署并生成校验暂存包，随后直接双击仓库根目录的 **`双击完成小窗挂载.bat`**（自动关闭 Antigravity、写入补丁、自检并重启）即可。
-- **卸载主界面小窗**（保留主插件与其它共存补丁）：
+- **自定义安装目录**：若 Antigravity 安装在非默认位置，可传 `node scripts/setup.mjs --app-asar "<path/to/app.asar>"`（或 `--app-dir "<app-root>"`）。
+- **直启用户（默认）**：若执行时客户端处于打开状态并锁定了 `app.asar`，脚本会自动部署主插件与外部 `dock-widget.js`、生成校验暂存包并拉起一次性后台退出守卫；你只需正常退出再重新打开 Antigravity 即可自动合并生效（不会私自强关/重启客户端）。之后小窗迭代只需重新部署 `dock-widget.js`，**无需再次修改 `app.asar`**。
+- **Windows 第三方启动器用户（可选）**：如需由外部启动器统一拉起，本机插件目录已按需生成纯 ASCII 包装器 `~/.gemini/config/plugins/agy-buddy/agy-buddy-launch.cmd`，可在启动器中将其设为启动目标以透传参数（`-- %*`）并在启动前自动合入暂存包；合入校验结果写入 `~/.gemini/antigravity/plugin_data/agy-buddy/last-patch-result.json`。
+- **纯净卸载主界面小窗**（无损还原 `app.asar`、保留主插件与共存补丁并清理 `.staged`/`.bak`/状态文件）：
   ```bash
   node scripts/setup.mjs --uninstall
   ```
@@ -104,7 +106,7 @@ npm run pack:skills
 
 ```text
 agy-buddy/
-├── plugin.json                        # Antigravity 插件清单 (v0.4.0)
+├── plugin.json                        # Antigravity 插件清单 (v0.4.3)
 ├── mcp_config.json                    # Stdio MCP 配置 (${PLUGIN_ROOT}/dist/server.mjs)
 ├── hooks.json                         # 生命周期护栏 (SessionStart / PreToolUse / Stop)
 ├── assets/logo.svg                    # 插件图标
@@ -116,9 +118,8 @@ agy-buddy/
 ├── src/
 │   ├── core/                          # 平台无关核心层 (args-builder / cli-exec / codebuddy-cli / env-filter / result-spill / stream-parser / local-catalog / local-projects / cli-entrypoints)
 │   └── antigravity/                   # Antigravity 宿主适配层 (server / task-manager / hook-guard / sidecar-server / sidecar-bootstrap / shared-store / update-checker)
-├── dist/                              # Antigravity 构建产物 (server.mjs / sidecar.mjs / hook-guard.mjs)
-├── scripts/                           # setup.mjs / build.mjs / deploy-plugin.mjs / install-local.mjs / asar-patcher.mjs / workbench-widget.mjs / pack-release.mjs / pack-skills.mjs
-├── 双击完成小窗挂载.bat               # Windows 运行中锁文件一键收尾重启脚本
+├── dist/                              # Antigravity 构建产物 (server.mjs / sidecar.mjs / hook-guard.mjs / dock-widget.js)
+├── scripts/                           # setup.mjs / build.mjs / deploy-plugin.mjs / prelaunch-apply.mjs / apply-asar-on-exit.mjs / asar-patcher.mjs / workbench-widget.mjs / pack-release.mjs / pack-skills.mjs
 └── tests/                             # 单元测试、安全审计与 MCP E2E 测试
 ```
 

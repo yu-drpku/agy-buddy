@@ -30,7 +30,6 @@ const SCAN_ROOT_FILES = [
   'README.en.md',
   'CHANGELOG.md',
   'LICENSE',
-  '双击完成小窗挂载.bat',
 ];
 
 function collectFiles(): string[] {

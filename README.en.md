@@ -6,13 +6,13 @@
 
 ---
 
-## What's New in v0.4.0 (vs. v0.3.0)
+## What's New in v0.4.3 (vs. v0.3.x)
 
-- **One-Command Unified Setup & In-Window Popover**: Added `node scripts/setup.mjs` to build, deploy to `~/.gemini/config/plugins/agy-buddy/`, and losslessly mount an inline `AGY Buddy` trigger pill and expandable control popover below the Antigravity input box (with `.agy-buddy.bak` backup, `--uninstall` removal, and coexistence with `antigravity-observer` & `AG_ZH`).
-- **Core / Host Separation**: Decoupled platform-agnostic CLI execution into `src/core/` and Antigravity MCP/Hooks/Sidecar adapters into `src/antigravity/`.
-- **Agensi.io Standalone Skill Package**: Physically isolated `packages/codebuddy-cli-delegate/` with unminified, readable, single-file standalone ESM scripts (`inspect-buddy.mjs` / `run-buddy.mjs`) and automated compliance checks in `npm run pack:skills`.
-- **Cross-Site & Loopback Hardening**: Enforced `Sec-Fetch-Site` cross-site blocking on `/api/healthz` and all `/api/*` routes alongside `Host`, `Origin`, and `X-Sidecar-Token` verification.
-- **Dual-Format Release Artifacts**: `npm run pack:release` emits both `.tar.gz` and `.zip` bundles (with `.sha256`), while `npm run pack:skills` outputs the Agensi.io `.zip`.
+- **One-Time Thin Loader + External `dock-widget.js` Hot Updates**: Mounts a minimal ~17-line static Thin Loader into `app.asar` and keeps all trigger/popover logic in `~/.gemini/config/plugins/agy-buddy/dock-widget.js`, eliminating future `app.asar` re-patching across dock UI updates.
+- **Standalone Host Mounting Fallback**: Coexists seamlessly alongside companion widgets when present, and automatically falls back to Antigravity's native input box or a restrained bottom-right floating dock pill on clean installations without any companion HUD plugin.
+- **Single Capture-Phase Pointer Delegation**: Uses one `document`-level capture `pointerdown` + `click` interceptor under `window.__AGY_BUDDY_DOCK_ABORT__`, mutates fixed button child `<span>` text in place (never calling `replaceChildren()` on the button), and toggles synchronously at `z-index: 2147483200`.
+- **Cross-Platform Generic Setup & Direct-Launch Default**: `node scripts/setup.mjs` detects running processes and default Windows / macOS / Linux paths (or explicit `--app-asar <path>`). If `app.asar` is locked while running, it stages the patch and launches a detached `apply-asar-on-exit.mjs` watcher so quitting and reopening Antigravity normally finishes setup (plus an optional local `agy-buddy-launch.cmd` generated on Windows only inside `~/.gemini/config/plugins/agy-buddy/`).
+- **Core / Host Separation & Agensi.io Standalone Skill**: `src/core/` and `src/antigravity/` are strictly decoupled; `packages/codebuddy-cli-delegate/` ships zero-dependency, unminified ESM scripts (`inspect-buddy.mjs` / `run-buddy.mjs`) verified by automated security checks.
 
 ---
 
@@ -40,8 +40,10 @@ cd agy-buddy
 npm install
 node scripts/setup.mjs
 ```
-- **Windows In-App Note**: Windows locks `app.asar` while Antigravity is running; `setup.mjs` completes plugin deployment and stages the patched archive so you can double-click **`双击完成小窗挂载.bat`** at the repo root to close Antigravity, apply the patch, verify, and relaunch.
-- **Uninstall In-Window Widget** (keeps main plugin and coexisting patches intact):
+- **Custom Install Paths**: Pass `node scripts/setup.mjs --app-asar "<path/to/app.asar>"` (or `--app-dir "<app-root>"`) for non-standard installations.
+- **Direct Launch (Default)**: If Antigravity locks `app.asar` while running, `setup.mjs` deploys the plugin and `dock-widget.js`, stages the Thin Loader archive, and starts a detached exit watcher (`apply-asar-on-exit.mjs`). Simply quit and reopen Antigravity normally—no `app.asar` changes are needed on future dock updates.
+- **Windows Third-Party Launchers (Optional)**: On Windows, `~/.gemini/config/plugins/agy-buddy/agy-buddy-launch.cmd` is also generated locally as an optional ASCII pass-through wrapper (`-- %*`) that applies any `.staged` archive pre-launch and records `last-patch-result.json`.
+- **Clean Uninstall** (removes `app.asar` marker blocks while keeping coexisting patches intact and cleaning `.staged`, `.bak`, and watcher state files):
   ```bash
   node scripts/setup.mjs --uninstall
   ```

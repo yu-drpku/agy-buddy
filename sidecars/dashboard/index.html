@@ -960,7 +960,7 @@
         <div class="brand-copy">
           <div class="brand-title">
             <span>AGY Buddy</span>
-            <span id="pluginVer" class="ver-pill">v0.4.0</span>
+            <span id="pluginVer" class="ver-pill">v0.4.3</span>
           </div>
           <div class="status-line">
             <span id="connDot" class="dot warn"></span>
@@ -1852,7 +1852,7 @@
       }
 
       function updateHeaderAndKpis(ov) {
-        setTextIfChanged(document.getElementById('pluginVer'), 'v' + (ov.pluginVersion || '0.4.0'));
+        setTextIfChanged(document.getElementById('pluginVer'), 'v' + (ov.pluginVersion || '0.4.3'));
         updateConnectionStatus(ov);
         updateDiagBanner(ov);
         updateTabBadges(ov);
@@ -3024,7 +3024,7 @@
         text: '立即检查更新',
         dataset: { action: 'check-updates' },
       });
-      var updPluginVerEl = h('b', { className: 'mono', text: 'v0.4.0' });
+      var updPluginVerEl = h('b', { className: 'mono', text: 'v0.4.3' });
       var updCliVerEl = h('b', { className: 'mono', text: '未检测' });
       var updDataDirEl = h('div', { className: 'mono truncate text-muted mt-6' });
 
@@ -3124,7 +3124,7 @@
       ]);
 
       function updateUpdatesPanel(ov) {
-        setTextIfChanged(updPluginVerEl, 'v' + (ov.pluginVersion || '0.4.0'));
+        setTextIfChanged(updPluginVerEl, 'v' + (ov.pluginVersion || '0.4.3'));
         setTextIfChanged(updCliVerEl, (ov.health && ov.health.version) || '未检测');
         setTextIfChanged(updDataDirEl, '数据目录: ' + (ov.pluginDataDir || ''));
 

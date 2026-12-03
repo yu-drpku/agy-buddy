@@ -23391,7 +23391,7 @@ function errorResult(err) {
 }
 var server = new McpServer({
   name: "agy-buddy",
-  version: "0.4.0"
+  version: "0.4.3"
 });
 server.registerTool(
   "buddy_health_check",

@@ -42,6 +42,9 @@ const BUNDLE_FILES = [
   path.join('dist', 'server.mjs'),
   path.join('dist', 'sidecar.mjs'),
   path.join('dist', 'hook-guard.mjs'),
+  path.join('dist', 'dock-widget.js'),
+  path.join('scripts', 'prelaunch-apply.mjs'),
+  path.join('scripts', 'apply-asar-on-exit.mjs'),
 ];
 
 function validateNoLocalLeaks(relPath, content) {

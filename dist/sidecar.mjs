@@ -1434,9 +1434,9 @@ async function readJsonBody(req) {
 function readPluginManifest(pluginRoot) {
   try {
     const manifestPath = path6.join(pluginRoot, "plugin.json");
-    if (!fs5.existsSync(manifestPath)) return { version: "0.4.0" };
+    if (!fs5.existsSync(manifestPath)) return { version: "0.4.3" };
     const parsed = JSON.parse(fs5.readFileSync(manifestPath, "utf8"));
-    const version = typeof parsed.version === "string" && parsed.version.trim() ? parsed.version.trim() : "0.4.0";
+    const version = typeof parsed.version === "string" && parsed.version.trim() ? parsed.version.trim() : "0.4.3";
     let repositoryUrl;
     if (typeof parsed.repository === "string" && parsed.repository.trim()) {
       repositoryUrl = parsed.repository.trim();
@@ -1445,7 +1445,7 @@ function readPluginManifest(pluginRoot) {
     }
     return { version, repositoryUrl };
   } catch {
-    return { version: "0.4.0" };
+    return { version: "0.4.3" };
   }
 }
 function normalizeFsPath(p) {

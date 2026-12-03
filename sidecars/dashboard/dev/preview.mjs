@@ -437,7 +437,7 @@ const server = http.createServer(async (req, res) => {
       const html = injectBootIntoHtml(rawHtml, {
         token: PREVIEW_TOKEN,
         conversationId: convId,
-        pluginVersion: entry.overview.pluginVersion || '0.4.0',
+        pluginVersion: entry.overview.pluginVersion || '0.4.3',
         hostTheme: validHostTheme,
       });
 

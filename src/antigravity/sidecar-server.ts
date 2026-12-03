@@ -279,7 +279,7 @@ function readPluginManifest(pluginRoot: string): {
 } {
   try {
     const manifestPath = path.join(pluginRoot, 'plugin.json');
-    if (!fs.existsSync(manifestPath)) return { version: '0.4.0' };
+    if (!fs.existsSync(manifestPath)) return { version: '0.4.3' };
     const parsed = JSON.parse(fs.readFileSync(manifestPath, 'utf8')) as {
       version?: unknown;
       repository?: unknown;
@@ -287,7 +287,7 @@ function readPluginManifest(pluginRoot: string): {
     const version =
       typeof parsed.version === 'string' && parsed.version.trim()
         ? parsed.version.trim()
-        : '0.4.0';
+        : '0.4.3';
     let repositoryUrl: string | undefined;
     if (typeof parsed.repository === 'string' && parsed.repository.trim()) {
       repositoryUrl = parsed.repository.trim();
@@ -300,7 +300,7 @@ function readPluginManifest(pluginRoot: string): {
     }
     return { version, repositoryUrl };
   } catch {
-    return { version: '0.4.0' };
+    return { version: '0.4.3' };
   }
 }
 

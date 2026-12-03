@@ -1,5 +1,7 @@
 node_modules/
 release/
 *.log
+*.agy-buddy.staged
+*.agy-buddy.bak
 .DS_Store
 Thumbs.db
